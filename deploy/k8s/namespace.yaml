@@ -1,0 +1,59 @@
+# Raw namespace guardrails, applied before the Helm chart (sync wave -1).
+# The chart itself is deployed by Helm/ArgoCD; these manifests bound what
+# can run in the namespace regardless of who deploys.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aegisops
+  labels:
+    app.kubernetes.io/part-of: aegisops
+    owner: platform
+    # Pod Security Standards: baseline enforced, restricted warned/audited
+    # (the chart's security context already meets restricted).
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: aegisops-quota
+  namespace: aegisops
+  labels:
+    app.kubernetes.io/part-of: aegisops
+spec:
+  hard:
+    # Ceiling for the whole namespace: HPA max (10 pods x 500m/512Mi)
+    # plus headroom for rollouts (maxSurge) — not an invitation to fill it.
+    requests.cpu: "4"
+    requests.memory: 4Gi
+    limits.cpu: "8"
+    limits.memory: 8Gi
+    pods: "30"
+    services.loadbalancers: "1"
+    persistentvolumeclaims: "0" # stateless service; no PVCs expected
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: aegisops-limits
+  namespace: aegisops
+  labels:
+    app.kubernetes.io/part-of: aegisops
+spec:
+  limits:
+    - type: Container
+      default: # applied when a container sets no limits
+        cpu: 500m
+        memory: 512Mi
+      defaultRequest: # applied when a container sets no requests
+        cpu: 100m
+        memory: 128Mi
+      max:
+        cpu: "2"
+        memory: 2Gi
+      min:
+        cpu: 50m
+        memory: 64Mi

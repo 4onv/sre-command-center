@@ -1,0 +1,211 @@
+# AegisOps CI/CD — Azure DevOps Pipelines
+# Stages: Test -> Build (push to ACR) -> Scan (Trivy) -> Deploy (Helm to AKS,
+# behind an environment approval).
+#
+# Prerequisites (one-time, in Azure DevOps):
+#   1. Service connections:
+#      - "azure-aegisops"  (Azure Resource Manager, workload identity federation)
+#      - "acr-aegisops"    (Docker Registry -> your ACR)   [or reuse azure-aegisops]
+#      - "aks-aegisops"    (Kubernetes -> AKS namespace aegisops)
+#   2. Environment "aegisops-prod" with an Approvals check — the Deploy
+#      stage pauses there until a human approves.
+#   3. Variables below adjusted to your registry/cluster names.
+# Secrets never live in this file; use variable groups / Key Vault links.
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include:
+      - backend/*
+      - deploy/*
+      - pipelines/*
+      - "*.js"
+      - tests/*
+
+pr:
+  branches:
+    include: [main]
+
+variables:
+  imageRepository: aegisops-api
+  containerRegistry: acraegisopsdev.azurecr.io
+  dockerRegistryServiceConnection: acr-aegisops
+  azureServiceConnection: azure-aegisops
+  kubernetesServiceConnection: aks-aegisops
+  k8sNamespace: aegisops
+  helmRelease: aegisops
+  # Immutable, traceable tag: build id + short commit. Never "latest".
+  imageTag: $(Build.BuildId)-$(Build.SourceVersion)
+
+stages:
+  # -------------------------------------------------------------------------
+  - stage: Test
+    displayName: Test (JS + Python + YAML)
+    jobs:
+      - job: unit_tests
+        displayName: Unit tests
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            displayName: Use Node.js 20
+            inputs:
+              versionSpec: "20.x"
+
+          - script: node --test tests/*.test.mjs
+            displayName: JS tests (node --test)
+
+          - task: UsePythonVersion@0
+            displayName: Use Python 3.12
+            inputs:
+              versionSpec: "3.12"
+
+          - script: |
+              python -m pip install --upgrade pip
+              pip install -r backend/requirements.txt pytest httpx pyyaml
+            displayName: Install Python deps (+ test-only pytest/httpx)
+
+          - script: python -m py_compile backend/main.py backend/tests/test_api.py
+            displayName: Python syntax check
+
+          - script: python -m pytest backend/tests/ -q
+            displayName: Backend API tests (pytest)
+
+          - script: |
+              python - <<'PY'
+              import pathlib, sys, yaml
+              bad = []
+              for p in pathlib.Path('.').rglob('*.y*ml'):
+                  if 'templates' in p.parts:  # Helm Go templates are not plain YAML
+                      continue
+                  try:
+                      list(yaml.safe_load_all(p.read_text()))
+                  except Exception as e:
+                      bad.append(f'{p}: {e}')
+              print('\n'.join(bad) if bad else 'All YAML files parse.')
+              sys.exit(1 if bad else 0)
+              PY
+            displayName: YAML lint (parse every manifest)
+
+  # -------------------------------------------------------------------------
+  - stage: Build
+    displayName: Build & push image
+    dependsOn: Test
+    condition: succeeded()
+    jobs:
+      - job: docker_build
+        displayName: Docker build (backend) -> ACR
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          - task: Docker@2
+            displayName: Build and push $(imageRepository):$(imageTag)
+            inputs:
+              command: buildAndPush
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              dockerfile: backend/Dockerfile
+              buildContext: backend
+              tags: |
+                $(imageTag)
+
+  # -------------------------------------------------------------------------
+  - stage: Scan
+    displayName: Image scan (Trivy)
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: trivy_scan
+        displayName: Trivy vulnerability scan
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+
+          # Trivy via its official install script. Pin TRIVY_VERSION and
+          # verify checksums if your org requires supply-chain pinning.
+          # (Alternative: the marketplace "Trivy" task, if installed.)
+          - script: |
+              set -euo pipefail
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+                | sh -s -- -b "$(Agent.TempDirectory)/bin"
+              "$(Agent.TempDirectory)/bin/trivy" --version
+            displayName: Install Trivy
+
+          - task: AzureCLI@2
+            displayName: Scan image (fail on HIGH/CRITICAL with fixes available)
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az acr login --name "$(containerRegistry)" --expose-token --output tsv --query accessToken > /dev/null || true
+                "$(Agent.TempDirectory)/bin/trivy" image \
+                  --severity HIGH,CRITICAL \
+                  --ignore-unfixed \
+                  --exit-code 1 \
+                  --format table \
+                  "$(containerRegistry)/$(imageRepository):$(imageTag)"
+
+  # -------------------------------------------------------------------------
+  - stage: Deploy
+    displayName: Deploy to AKS (Helm)
+    dependsOn: Scan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: helm_deploy
+        displayName: Helm upgrade -> AKS
+        pool:
+          vmImage: ubuntu-latest
+        # The environment's Approvals check is the human gate: this job
+        # does not start until an approver confirms in Azure DevOps.
+        environment: aegisops-prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: HelmInstaller@1
+                  displayName: Install Helm
+                  inputs:
+                    helmVersionToInstall: "3.16.2"
+
+                - task: HelmDeploy@1
+                  displayName: Helm lint
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceConnection: $(kubernetesServiceConnection)
+                    namespace: $(k8sNamespace)
+                    command: lint
+                    chartType: FilePath
+                    chartPath: deploy/helm/aegisops
+
+                - task: HelmDeploy@1
+                  displayName: Helm upgrade --install (atomic)
+                  inputs:
+                    connectionType: Kubernetes Service Connection
+                    kubernetesServiceConnection: $(kubernetesServiceConnection)
+                    namespace: $(k8sNamespace)
+                    command: upgrade
+                    chartType: FilePath
+                    chartPath: deploy/helm/aegisops
+                    releaseName: $(helmRelease)
+                    # --atomic rolls back automatically if the rollout fails;
+                    # --wait blocks until pods are Ready (readinessProbe).
+                    arguments: >-
+                      --install --atomic --wait --timeout 5m
+                      --set image.repository=$(containerRegistry)/$(imageRepository)
+                      --set image.tag=$(imageTag)
+
+                - script: |
+                    echo "Deployed $(containerRegistry)/$(imageRepository):$(imageTag)"
+                    echo "If ArgoCD manages this release, prefer bumping image.tag"
+                    echo "in deploy/helm/aegisops/values.yaml and letting GitOps sync."
+                  displayName: Deployment summary
