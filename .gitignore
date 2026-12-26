@@ -1,13 +1,71 @@
-# Dependencies (none required, but keep the tree clean)
+# --- Node (console has no runtime deps, but keep the tree clean) ---
 node_modules/
+npm-debug.log*
+yarn-error.log*
+coverage/
 
-# OS / editor noise
+# --- Python (backend/) ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# --- Terraform (infra/terraform/) ---
+# State can contain sensitive values — never commit it.
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+*.tfplan
+crash.log
+crash.*.log
+# Variable files may contain secrets; commit a .tfvars.example instead.
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# --- Helm / Kubernetes ---
+charts/*.tgz
+*.tgz
+# Local values overrides (may contain environment-specific endpoints)
+values.local.yaml
+values-*.local.yaml
+kubeconfig
+*.kubeconfig
+
+# --- Docker ---
+.dockerignore.local
+
+# --- Secrets / environment ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# --- OS / editor noise ---
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 *.swp
+*~
 
-# Local scratch
+# --- Local scratch ---
 *.log
-.env
+tmp/

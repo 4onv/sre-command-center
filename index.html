@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SRE Command Center — SLO, Kubernetes Rightsizing, CI/CD &amp; Runbooks</title>
-<meta name="description" content="Interactive DevOps/SRE toolkit by Subhasis Nanda: SLO & error budget calculator, Kubernetes rightsizing, CI/CD pipeline visualizer with GitHub Actions and Azure DevOps YAML generation, and incident runbook generator.">
+<title>AegisOps — SRE Command Center | Chaos, GitOps, Policy, Multi-Cloud SRE Platform</title>
+<meta name="description" content="AegisOps SRE Command Center by Subhasis Nanda: service topology and cascading-failure simulator, chaos engineering lab, HPA autoscaling simulator, GitOps drift visualizer, policy-as-code engine, multi-cloud cost optimizer, incident commander, SLO and Kubernetes tools.">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1220'/%3E%3Cpath d='M6 20 L12 20 L15 10 L19 24 L22 20 L26 20' stroke='%2338bdf8' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
@@ -13,15 +13,20 @@
 
 <header class="site-header">
   <div class="wrap header-inner">
-    <a class="brand" href="#top" aria-label="SRE Command Center home">
+    <a class="brand" href="#top" aria-label="AegisOps SRE Command Center home">
       <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0b1220"/><path d="M6 20 L12 20 L15 10 L19 24 L22 20 L26 20" stroke="#38bdf8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>SRE Command Center</span>
+      <span>AegisOps <small>SRE Command Center</small></span>
     </a>
     <nav aria-label="Sections">
+      <a href="#topology">Topology</a>
+      <a href="#chaos">Chaos</a>
+      <a href="#hpa">HPA</a>
+      <a href="#gitops">GitOps</a>
+      <a href="#policy">Policy</a>
+      <a href="#cost">Multi-Cloud</a>
+      <a href="#incident">Incident</a>
       <a href="#slo">SLO</a>
-      <a href="#k8s">Kubernetes</a>
       <a href="#pipeline">CI/CD</a>
-      <a href="#runbook">Runbook</a>
       <a href="#architecture">Architecture</a>
       <a href="#about">About</a>
     </nav>
@@ -31,20 +36,23 @@
 <main id="main" class="wrap">
   <section class="hero" id="top">
     <p class="eyebrow">Multi-Cloud DevOps · SRE · Azure + AWS · AZ-400</p>
-    <h1>Reliability tools I actually use, in one page.</h1>
-    <p class="lede">Four working tools — SLO &amp; error-budget maths, Kubernetes rightsizing,
-      a CI/CD pipeline builder that emits real GitHub Actions and Azure DevOps YAML, and an
-      incident runbook generator. No sign-up, no backend: every calculation runs in your browser.</p>
+    <h1>AegisOps: a full SRE platform, simulated in your browser.</h1>
+    <p class="lede">Eleven working modules — cascading-failure topology simulation, a chaos
+      engineering lab, HPA autoscaling, GitOps drift detection, policy-as-code, multi-cloud
+      cost optimisation, incident command, SLO maths, Kubernetes rightsizing and CI/CD YAML
+      generation for GitHub Actions + Azure DevOps. Backed by a FastAPI service, Terraform
+      (Azure + AWS), Bicep, Helm, Argo CD, Prometheus/Grafana and ADRs in the repo.
+      Every simulation runs locally in your browser.</p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="#slo">Try the SLO calculator</a>
+      <a class="btn btn-primary" href="#chaos">Run a chaos experiment</a>
       <a class="btn" href="https://github.com/Subhasis0007" target="_blank" rel="noopener">GitHub profile</a>
       <a class="btn" href="https://www.linkedin.com/in/subhasis-n-278524190" target="_blank" rel="noopener">LinkedIn</a>
     </div>
     <ul class="stat-strip" aria-label="Highlights">
-      <li><strong>4</strong><span>interactive tools</span></li>
-      <li><strong>2</strong><span>YAML generators</span></li>
-      <li><strong>0</strong><span>backend / tracking</span></li>
-      <li><strong>100%</strong><span>static, GitHub Pages</span></li>
+      <li><strong>11</strong><span>interactive modules</span></li>
+      <li><strong>8</strong><span>simulated microservices</span></li>
+      <li><strong>2</strong><span>clouds: Azure + AWS</span></li>
+      <li><strong>0</strong><span>tracking / sign-up</span></li>
     </ul>
   </section>
 
@@ -205,6 +213,242 @@
     </div>
   </section>
 
+  <!-- Platform modules -->
+  <section class="card platform-intro" aria-labelledby="platform-heading">
+    <h2 id="platform-heading">AegisOps Platform Modules</h2>
+    <p class="section-intro">A simulated production platform: 8 microservices across availability
+      zones, GitOps delivery, policy gates, chaos experiments and incident command. Pick a module —
+      every result is computed live from the same engine covered by the repo's unit tests.</p>
+    <nav class="module-tabs" aria-label="Platform modules">
+      <a href="#topology">Topology</a><a href="#chaos">Chaos Lab</a><a href="#hpa">HPA Simulator</a>
+      <a href="#gitops">GitOps</a><a href="#policy">Policy Engine</a><a href="#cost">Multi-Cloud Cost</a>
+      <a href="#incident">Incident Commander</a>
+    </nav>
+  </section>
+
+  <section class="card" id="topology" aria-labelledby="topology-heading">
+    <h2 id="topology-heading">5 · Service Topology &amp; Cascading Failure Simulator</h2>
+    <p class="section-intro">Eight services, real dependency graph. Fail a service and watch
+      degradation propagate to dependents tick by tick — with blast-radius calculation.</p>
+    <div class="grid-2">
+      <form id="topology-form" class="form" autocomplete="off">
+        <div class="field"><label for="topo-fail-service">Fail service</label>
+          <select id="topo-fail-service"></select></div>
+        <div class="field"><label for="topo-severity">Failure severity (%)</label>
+          <input id="topo-severity" type="range" min="0" max="100" step="5" value="80"></div>
+        <div class="field"><label for="topo-traffic">Traffic multiplier (x)</label>
+          <input id="topo-traffic" type="number" min="0.2" max="5" step="0.1" value="1"></div>
+        <div class="field"><label for="topo-ticks">Simulation ticks</label>
+          <input id="topo-ticks" type="number" min="5" max="60" step="1" value="20"></div>
+      </form>
+      <div class="results" aria-live="polite">
+        <dl class="kv" id="topo-summary"></dl>
+        <p class="verdict" id="topo-verdict"></p>
+      </div>
+    </div>
+    <div id="topo-graph" class="topo-graph" role="img" aria-label="Service dependency graph with health states"></div>
+    <div class="table-scroll"><table id="topo-table">
+      <caption>Final tick service health</caption>
+      <thead><tr><th scope="col">Service</th><th scope="col">Health</th><th scope="col">Error rate</th>
+      <th scope="col">p95 latency</th><th scope="col">CPU</th><th scope="col">Replicas</th></tr></thead>
+      <tbody></tbody></table></div>
+    <div id="topo-chart" class="chart" role="img" aria-label="System error rate over simulation ticks"></div>
+  </section>
+
+  <section class="card" id="chaos" aria-labelledby="chaos-heading">
+    <h2 id="chaos-heading">6 · Chaos Engineering Lab</h2>
+    <p class="section-intro">Inject a fault, then read the detection → mitigation → recovery
+      timeline: HPA scaling, circuit breakers, retry backoff with jitter, queue buffering —
+      and exactly how much error budget the experiment burns.</p>
+    <div class="grid-2">
+      <form id="chaos-form" class="form" autocomplete="off">
+        <div class="field"><label for="chaos-fault">Fault</label>
+          <select id="chaos-fault">
+            <option value="pod-kill">Pod kill</option>
+            <option value="az-failure" selected>Availability zone failure</option>
+            <option value="latency">Latency injection</option>
+            <option value="packet-loss">Packet loss</option>
+            <option value="db-failover">Database failover</option>
+            <option value="noisy-neighbor">Noisy neighbor</option>
+          </select></div>
+        <div class="field"><label for="chaos-target">Target service</label>
+          <select id="chaos-target"></select></div>
+        <div class="field"><label for="chaos-duration">Experiment duration (min)</label>
+          <input id="chaos-duration" type="number" min="1" max="120" step="1" value="10"></div>
+        <div class="field"><label for="chaos-slo">SLO target (%)</label>
+          <input id="chaos-slo" type="number" min="90" max="99.99" step="0.01" value="99.9"></div>
+      </form>
+      <div class="results" aria-live="polite">
+        <dl class="kv" id="chaos-summary"></dl>
+        <p class="verdict" id="chaos-verdict"></p>
+      </div>
+    </div>
+    <ol class="timeline" id="chaos-timeline"></ol>
+    <h3>Auto-mitigations</h3>
+    <ul class="warnings" id="chaos-mitigations"></ul>
+  </section>
+
+  <section class="card" id="hpa" aria-labelledby="hpa-heading">
+    <h2 id="hpa-heading">7 · HPA Autoscaling Simulator</h2>
+    <p class="section-intro">Traffic ramps up, holds, and falls. The autoscaler scales out fast
+      but respects the 5-minute scale-down stabilization window — watch replicas, CPU and cost.</p>
+    <div class="grid-2">
+      <form id="hpa-form" class="form" autocomplete="off">
+        <div class="field"><label for="hpa-base">Base traffic (req/s)</label>
+          <input id="hpa-base" type="number" min="0" step="50" value="200"></div>
+        <div class="field"><label for="hpa-peak">Peak traffic (req/s)</label>
+          <input id="hpa-peak" type="number" min="0" step="50" value="2000"></div>
+        <div class="field"><label for="hpa-ramp">Ramp time (min)</label>
+          <input id="hpa-ramp" type="number" min="1" max="60" step="1" value="10"></div>
+        <div class="field"><label for="hpa-duration">Duration (min)</label>
+          <input id="hpa-duration" type="number" min="10" max="240" step="5" value="60"></div>
+        <div class="field"><label for="hpa-cpu">CPU target (%)</label>
+          <input id="hpa-cpu" type="number" min="10" max="95" step="5" value="60"></div>
+        <div class="field"><label for="hpa-perpod">Capacity / pod (req/s)</label>
+          <input id="hpa-perpod" type="number" min="10" step="10" value="150"></div>
+        <div class="field"><label for="hpa-min">Min replicas</label>
+          <input id="hpa-min" type="number" min="1" step="1" value="2"></div>
+        <div class="field"><label for="hpa-max">Max replicas</label>
+          <input id="hpa-max" type="number" min="1" step="1" value="30"></div>
+      </form>
+      <div class="results" aria-live="polite"><dl class="kv" id="hpa-summary"></dl>
+        <h3>Scale events</h3><ul class="warnings" id="hpa-events"></ul></div>
+    </div>
+    <div id="hpa-chart" class="chart" role="img" aria-label="Replicas and traffic over time"></div>
+  </section>
+
+  <section class="card" id="gitops" aria-labelledby="gitops-heading">
+    <h2 id="gitops-heading">8 · GitOps Reconciliation Visualizer</h2>
+    <p class="section-intro">Desired state in Git vs live cluster state, Argo CD style: drift
+      detection, sync waves, health/sync status — plus the generated Argo CD Application.</p>
+    <div class="results" aria-live="polite"><dl class="kv" id="gitops-summary"></dl></div>
+    <div class="table-scroll"><table id="gitops-table">
+      <caption>Resource reconciliation</caption>
+      <thead><tr><th scope="col">Wave</th><th scope="col">Resource</th><th scope="col">Sync</th>
+      <th scope="col">Health</th><th scope="col">Drift</th></tr></thead>
+      <tbody></tbody></table></div>
+    <h3>Sync plan</h3>
+    <ol class="timeline" id="gitops-plan"></ol>
+    <div class="code-block">
+      <div class="code-head"><h3>Argo CD Application YAML</h3>
+        <button type="button" class="btn btn-small" data-copy="gitops-yaml">Copy YAML</button></div>
+      <pre><code id="gitops-yaml"></code></pre>
+    </div>
+  </section>
+
+  <section class="card" id="policy" aria-labelledby="policy-heading">
+    <h2 id="policy-heading">9 · Policy-as-Code Engine</h2>
+    <p class="section-intro">Evaluate a deployment spec against OPA/Kyverno-style rules.
+      Toggle the risky settings and watch the score — failed rules generate a Kyverno
+      ClusterPolicy you could apply to the cluster.</p>
+    <div class="grid-2">
+      <form id="policy-form" class="form" autocomplete="off">
+        <div class="field"><label for="pol-image">Container image</label>
+          <input id="pol-image" type="text" value="aegisops/orders-api:1.4.2"></div>
+        <div class="field"><label for="pol-replicas">Replicas</label>
+          <input id="pol-replicas" type="number" min="0" step="1" value="3"></div>
+        <fieldset class="field symptoms"><legend>Spec toggles</legend>
+          <label><input type="checkbox" id="pol-resources" checked> Resource requests + limits set</label>
+          <label><input type="checkbox" id="pol-root"> Run as root</label>
+          <label><input type="checkbox" id="pol-privileged"> Privileged container</label>
+          <label><input type="checkbox" id="pol-public" checked> Public ingress</label>
+          <label><input type="checkbox" id="pol-tls" checked> TLS enabled</label>
+          <label><input type="checkbox" id="pol-secrets"> Secrets in env vars</label>
+          <label><input type="checkbox" id="pol-readonly" checked> Read-only root filesystem</label>
+          <label><input type="checkbox" id="pol-netpol" checked> NetworkPolicy present</label>
+          <label><input type="checkbox" id="pol-probes" checked> Liveness/readiness probes</label>
+          <label><input type="checkbox" id="pol-sa" checked> Dedicated service account</label>
+        </fieldset>
+      </form>
+      <div class="results" aria-live="polite">
+        <div class="meter" role="img" aria-label="Policy score meter"><div class="meter-fill" id="policy-meter"></div></div>
+        <dl class="kv" id="policy-summary"></dl>
+        <p class="verdict" id="policy-verdict"></p>
+      </div>
+    </div>
+    <div class="table-scroll"><table id="policy-table">
+      <caption>Rule evaluation</caption>
+      <thead><tr><th scope="col">Rule</th><th scope="col">Severity</th><th scope="col">Result</th>
+      <th scope="col">Remediation</th></tr></thead>
+      <tbody></tbody></table></div>
+    <div class="code-block">
+      <div class="code-head"><h3>Generated Kyverno ClusterPolicy (failed rules)</h3>
+        <button type="button" class="btn btn-small" data-copy="policy-yaml">Copy YAML</button></div>
+      <pre><code id="policy-yaml"></code></pre>
+    </div>
+  </section>
+
+  <section class="card" id="cost" aria-labelledby="cost-heading">
+    <h2 id="cost-heading">10 · Multi-Cloud Cost &amp; Architecture Optimizer</h2>
+    <p class="section-intro">Same workload, two clouds: Azure (AKS + APIM + ACR + Log Analytics)
+      vs AWS (EKS + ALB + ECR + CloudWatch), line by line, with savings levers.
+      Estimates only — unit prices are documented constants in the code, not live quotes.</p>
+    <div class="grid-2">
+      <form id="cost-form" class="form" autocomplete="off">
+        <div class="field"><label for="cost-nodes">Nodes</label>
+          <input id="cost-nodes" type="number" min="1" step="1" value="3"></div>
+        <div class="field"><label for="cost-vcpu">vCPU / node</label>
+          <input id="cost-vcpu" type="number" min="1" step="1" value="4"></div>
+        <div class="field"><label for="cost-mem">Memory / node (GB)</label>
+          <input id="cost-mem" type="number" min="1" step="1" value="16"></div>
+        <div class="field"><label for="cost-requests">Requests / month (millions)</label>
+          <input id="cost-requests" type="number" min="0" step="5" value="50"></div>
+        <div class="field"><label for="cost-logs">Log ingestion (GB/mo)</label>
+          <input id="cost-logs" type="number" min="0" step="10" value="100"></div>
+        <div class="field"><label for="cost-egress">Egress (GB/mo)</label>
+          <input id="cost-egress" type="number" min="0" step="50" value="500"></div>
+      </form>
+      <div class="results" aria-live="polite"><dl class="kv" id="cost-summary"></dl>
+        <p class="verdict" id="cost-verdict"></p></div>
+    </div>
+    <div class="grid-2">
+      <div class="table-scroll"><table id="cost-azure"><caption>Azure estimate / month</caption>
+        <thead><tr><th scope="col">Item</th><th scope="col">Detail</th><th scope="col">USD</th></tr></thead>
+        <tbody></tbody></table></div>
+      <div class="table-scroll"><table id="cost-aws"><caption>AWS estimate / month</caption>
+        <thead><tr><th scope="col">Item</th><th scope="col">Detail</th><th scope="col">USD</th></tr></thead>
+        <tbody></tbody></table></div>
+    </div>
+    <div id="cost-chart" class="chart" role="img" aria-label="Azure versus AWS monthly cost bars"></div>
+    <h3>Savings levers</h3>
+    <ul class="warnings" id="cost-levers"></ul>
+  </section>
+
+  <section class="card" id="incident" aria-labelledby="incident-heading">
+    <h2 id="incident-heading">11 · Alert Correlation &amp; Incident Commander</h2>
+    <p class="section-intro">One root cause, an alert storm. Watch deduplication and grouping,
+      probable-root-cause ranking, escalation policy — and a generated postmortem.</p>
+    <div class="grid-2">
+      <form id="incident-form" class="form" autocomplete="off">
+        <div class="field"><label for="inc-cause">Root cause scenario</label>
+          <select id="inc-cause">
+            <option value="db-connection-pool">Database connection pool exhaustion</option>
+            <option value="bad-deploy">Bad deploy (regression)</option>
+            <option value="cert-expiry">TLS certificate expiry</option>
+            <option value="node-pressure">Node memory pressure</option>
+            <option value="dependency-outage">Third-party dependency outage</option>
+          </select></div>
+      </form>
+      <div class="results" aria-live="polite"><dl class="kv" id="incident-summary"></dl></div>
+    </div>
+    <div class="grid-2">
+      <div><h3>Alert groups (deduped)</h3>
+        <div class="table-scroll"><table id="incident-groups">
+          <thead><tr><th scope="col">Group</th><th scope="col">Alerts</th><th scope="col">Severity</th></tr></thead>
+          <tbody></tbody></table></div></div>
+      <div><h3>Probable root causes</h3><ol class="timeline" id="incident-causes"></ol>
+        <h3>Escalation</h3><ul class="warnings" id="incident-escalation"></ul></div>
+    </div>
+    <h3>Incident timeline</h3>
+    <ol class="timeline" id="incident-timeline"></ol>
+    <div class="code-block">
+      <div class="code-head"><h3>Generated postmortem</h3>
+        <span><button type="button" class="btn btn-small" data-copy="incident-postmortem">Copy</button>
+        <button type="button" class="btn btn-small" id="incident-download">Download .md</button></span></div>
+      <pre class="runbook-pre"><code id="incident-postmortem"></code></pre>
+    </div>
+  </section>
+
   <!-- 5. Architecture -->
   <section class="card" id="architecture" aria-labelledby="arch-heading">
     <h2 id="arch-heading">Platform Architecture</h2>
@@ -269,7 +513,7 @@
     <ul class="badges" aria-label="Tech stack">
       <li>Microsoft Azure</li><li>AWS</li><li>Kubernetes</li><li>Docker</li><li>Terraform</li>
       <li>Bicep</li><li>Azure DevOps</li><li>GitHub Actions</li><li>Argo CD</li><li>Helm</li>
-      <li>Prometheus</li><li>Grafana</li><li>Linux</li><li>AZ-400</li>
+      <li>Prometheus</li><li>Grafana</li><li>Linux</li><li>AZ-400</li><li>FastAPI</li><li>Kyverno</li><li>Chaos Engineering</li>
     </ul>
     <p>
       <a class="btn" href="https://github.com/Subhasis0007" target="_blank" rel="noopener">github.com/Subhasis0007</a>
@@ -280,7 +524,7 @@
 
 <footer class="site-footer">
   <div class="wrap">
-    <p>SRE Command Center · Built with vanilla HTML/CSS/JS · Deployed on GitHub Pages via GitHub Actions ·
+    <p>AegisOps — SRE Command Center · Built with vanilla HTML/CSS/JS · Deployed on GitHub Pages via GitHub Actions ·
       MIT License · © 2026 Subhasis Nanda</p>
   </div>
 </footer>
@@ -288,6 +532,8 @@
 <p class="toast" id="toast" role="status" aria-live="polite"></p>
 
 <script src="calculators.js"></script>
+<script src="platform.js"></script>
 <script src="app.js"></script>
+<script src="platform-ui.js"></script>
 </body>
 </html>
