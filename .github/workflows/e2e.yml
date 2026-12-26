@@ -35,21 +35,25 @@ jobs:
       - name: Start full stack (services + Prometheus + Alertmanager + Grafana)
         run: docker compose up --build -d
 
-      - name: Wait for gateway health
+      - name: Wait for gateway and shared state
         run: |
+          docker compose exec -T redis redis-cli ping | grep -qx PONG
           for i in $(seq 1 30); do
-            curl -fs http://localhost:8080/health && exit 0
+            if curl -fs --max-time 10 http://localhost:8080/health && \
+               docker compose exec -T gateway node -e 'require("./services/shared/state").createState().healthy().then(ok => process.exit(ok ? 0 : 1))'; then
+              exit 0
+            fi
             sleep 2
           done
-          echo "gateway never became healthy"; docker compose ps; exit 1
+          echo "gateway or Redis never became healthy"; docker compose ps; exit 1
 
       - name: Smoke — order, payment, inventory
         run: |
-          curl -fs -X POST localhost:8080/api/orders -H 'content-type: application/json' \
+          curl --fail-with-body -sS --max-time 15 -X POST localhost:8080/api/orders -H 'content-type: application/json' \
             -d '{"sku":"SKU-100","qty":1,"customer":"ci"}'
-          curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+          curl --fail-with-body -sS --max-time 15 -X POST localhost:8080/api/payments -H 'content-type: application/json' \
             -d '{"amount":499,"currency":"INR"}'
-          curl -fs localhost:8080/api/inventory/SKU-100
+          curl --fail-with-body -sS --max-time 15 localhost:8080/api/inventory/SKU-100
 
       - name: Baseline load
         run: node tools/loadgen.mjs --url http://localhost:8080 --rps 20 --seconds 8
@@ -160,13 +164,17 @@ jobs:
           # Single replica per service in kind: chaos state is per-pod,
           # so with 2 payments pods the fault lands on one pod while
           # traffic/metrics hit the other and assertions flake.
-          helm install aegis deploy/helm/aegisops-live -n aegisops \
-            --set image.pullPolicy=Never \
-            --set services.orders.replicas=1 \
-            --set services.payments.replicas=1 \
-            --set services.inventory.replicas=1 \
-            --set services.gateway.replicas=1 \
+          values=(
+            --set image.pullPolicy=Never
+            --set services.orders.replicas=1
+            --set services.payments.replicas=1
+            --set services.inventory.replicas=1
+            --set services.gateway.replicas=1
             --set gatewayHpa.enabled=false
+          )
+          helm template aegis deploy/helm/aegisops-live -n aegisops "${values[@]}" |
+            kubectl -n aegisops apply --dry-run=server --validate=strict -f -
+          helm install aegis deploy/helm/aegisops-live -n aegisops "${values[@]}"
           for d in gateway orders payments inventory controller redis; do
             if ! kubectl -n aegisops rollout status deploy/$d --timeout=180s; then
               echo "ROLLOUT FAILED: $d"
@@ -177,6 +185,7 @@ jobs:
             fi
           done
           kubectl -n aegisops get pods
+          kubectl -n aegisops exec deploy/redis -- redis-cli ping | grep -qx PONG
 
       - name: Smoke + chaos + recovery via port-forward
         run: |
