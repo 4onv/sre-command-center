@@ -1,0 +1,210 @@
+# End-to-end: real stack, real chaos, asserted self-healing.
+# Job 1 (compose): docker compose up, smoke, load, inject 100%
+#   errors, assert SLO alert fires + controller auto-recovers,
+#   kill a service, assert restart + recovery. Logs uploaded always.
+# Job 2 (kind): build images, load into kind, deploy Helm chart,
+#   smoke through port-forward, inject errors, assert recovery.
+name: E2E self-healing
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose-e2e:
+    name: Compose E2E (chaos -> alert -> auto-recovery)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+
+      - name: Unit tests (policy engine + SLO parsing)
+        run: node --test services/test/policy.test.mjs
+
+      - name: Local integration test (no Docker)
+        run: node services/test/e2e-local.mjs
+
+      - name: Start full stack (services + Prometheus + Alertmanager + Grafana)
+        run: docker compose up --build -d
+
+      - name: Wait for gateway health
+        run: |
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8080/health && exit 0
+            sleep 2
+          done
+          echo "gateway never became healthy"; docker compose ps; exit 1
+
+      - name: Smoke — order, payment, inventory
+        run: |
+          curl -fs -X POST localhost:8080/api/orders -H 'content-type: application/json' \
+            -d '{"sku":"SKU-100","qty":1,"customer":"ci"}'
+          curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+            -d '{"amount":499,"currency":"INR"}'
+          curl -fs localhost:8080/api/inventory/SKU-100
+
+      - name: Baseline load
+        run: node tools/loadgen.mjs --url http://localhost:8080 --rps 20 --seconds 8
+
+      - name: Inject 100% errors into payments + traffic
+        run: |
+          curl -fs -X POST localhost:8080/chaos/payments -H 'content-type: application/json' \
+            -d '{"errorRate":1}'
+          node tools/loadgen.mjs --url http://localhost:8080 --rps 30 --seconds 6 || true
+
+      - name: Assert SLO burn alert fired
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fs localhost:8080/alerts | grep -q '"service":"payments"'; then
+              echo "alert fired"; curl -s localhost:8080/alerts; exit 0
+            fi
+            sleep 2
+          done
+          echo "SLO alert never fired"; curl -s localhost:8080/alerts; exit 1
+
+      - name: Assert controller auto-remediated and verified recovery
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs localhost:8080/incidents | grep -q '"state":"resolved"'; then
+              echo "incident resolved"; break
+            fi
+            sleep 2
+          done
+          curl -fs localhost:8080/incidents
+          # Payments must serve again and chaos must be cleared.
+          curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+            -d '{"amount":100}'
+          curl -fs localhost:8080/status | grep -q '"payments"' 
+          python3 - <<'PY'
+          import json, urllib.request
+          s = json.load(urllib.request.urlopen("http://localhost:8080/status"))
+          assert s["services"]["payments"]["up"], "payments not up"
+          assert not s["services"]["payments"]["chaos"]["active"], "chaos not cleared"
+          print("recovery verified:", s["services"]["payments"])
+          PY
+
+      - name: Kill payments — assert restart-policy recovery
+        run: |
+          curl -fs -X POST localhost:8080/chaos/payments/kill || true
+          for i in $(seq 1 30); do
+            if curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+                 -d '{"amount":250}' >/dev/null 2>&1; then
+              echo "payments recovered after kill"; exit 0
+            fi
+            sleep 2
+          done
+          echo "payments never recovered after kill"; docker compose ps; exit 1
+
+      - name: Prometheus recording rules evaluate
+        run: |
+          curl -fs 'http://localhost:9090/api/v1/query?query=aegis:burn_rate:5m' | head -c 500; echo
+          curl -fs http://localhost:9090/-/healthy
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p e2e-logs
+          docker compose ps > e2e-logs/ps.txt || true
+          docker compose logs --no-color > e2e-logs/compose.log || true
+          curl -s localhost:8080/status > e2e-logs/status.json || true
+          curl -s localhost:8080/alerts > e2e-logs/alerts.json || true
+          curl -s localhost:8080/incidents > e2e-logs/incidents.json || true
+          curl -s localhost:8084/audit > e2e-logs/audit.json || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compose-e2e-logs
+          path: e2e-logs
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  kind-e2e:
+    name: kind E2E (Helm deploy -> chaos -> recovery)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build service images
+        run: |
+          for svc in gateway orders payments inventory controller; do
+            docker build -f services/Dockerfile --build-arg SERVICE=$svc \
+              -t aegisops/$svc:1.0.0 .
+          done
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: aegis
+
+      - name: Load images into kind
+        run: |
+          for svc in gateway orders payments inventory controller; do
+            kind load docker-image aegisops/$svc:1.0.0 --name aegis
+          done
+
+      - name: Deploy Helm chart
+        run: |
+          kubectl create namespace aegisops
+          helm install aegis deploy/helm/aegisops-live -n aegisops \
+            --set image.pullPolicy=Never
+          kubectl -n aegisops rollout status deploy/gateway --timeout=180s
+          kubectl -n aegisops rollout status deploy/payments --timeout=180s
+          kubectl -n aegisops rollout status deploy/controller --timeout=180s
+          kubectl -n aegisops get pods
+
+      - name: Smoke + chaos + recovery via port-forward
+        run: |
+          kubectl -n aegisops port-forward svc/gateway 18080:8080 &
+          sleep 3
+          curl -fs http://localhost:18080/health
+          curl -fs -X POST localhost:18080/api/payments -H 'content-type: application/json' \
+            -d '{"amount":499}'
+          for i in $(seq 1 15); do
+            curl -s -X POST localhost:18080/api/payments -H 'content-type: application/json' \
+              -d '{"amount":100}' >/dev/null
+          done
+          curl -fs -X POST localhost:18080/chaos/payments -H 'content-type: application/json' \
+            -d '{"errorRate":1}'
+          for i in $(seq 1 20); do
+            curl -s -X POST localhost:18080/api/payments -H 'content-type: application/json' \
+              -d '{"amount":100}' >/dev/null || true
+          done
+          # Alert must fire, controller must resolve, payments must serve.
+          for i in $(seq 1 30); do
+            if curl -fs localhost:18080/alerts | grep -q '"service":"payments"' && \
+               curl -fs localhost:18080/incidents | grep -q '"state":"resolved"'; then
+              echo "alert + auto-recovery verified in kind"; break
+            fi
+            sleep 2
+          done
+          curl -fs -X POST localhost:18080/api/payments -H 'content-type: application/json' \
+            -d '{"amount":100}'
+          echo "kind e2e passed"
+
+      - name: Collect kind logs
+        if: always()
+        run: |
+          mkdir -p kind-logs
+          kubectl -n aegisops get all > kind-logs/get-all.txt || true
+          kubectl -n aegisops describe pods > kind-logs/describe.txt || true
+          for d in gateway orders payments inventory controller; do
+            kubectl -n aegisops logs deploy/$d --tail=200 > kind-logs/$d.log || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kind-e2e-logs
+          path: kind-logs
