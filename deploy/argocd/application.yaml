@@ -1,0 +1,71 @@
+# ArgoCD Application — GitOps delivery of the AegisOps Helm chart.
+# See docs/adr/0001-gitops-argocd.md for why.
+#
+# Install ArgoCD, then:  kubectl apply -f deploy/argocd/application.yaml
+# ArgoCD watches this repo; merging to main is the deployment. Image tags
+# are bumped by CI (or an image-updater) in values.yaml — never by hand
+# against the cluster, because selfHeal will revert manual edits.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aegisops
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: aegisops
+    owner: platform
+  annotations:
+    # In an app-of-apps setup: namespace/quota sync at wave -1, this app at wave 1.
+    argocd.argoproj.io/sync-wave: "1"
+  # Sync waves: namespace/quota first (wave -1 via the k8s manifests app or
+  # CreateNamespace below), then this app's resources. Finalizer ensures
+  # deleting the Application also deletes what it deployed.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/Subhasis0007/sre-command-center.git
+    targetRevision: main
+    path: deploy/helm/aegisops
+    helm:
+      releaseName: aegisops
+      valueFiles:
+        - values.yaml
+      parameters:
+        # Overridden by CI per release; pinned, never "latest".
+        - name: image.tag
+          value: "1.0.0"
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: aegisops
+
+  syncPolicy:
+    automated:
+      prune: true # delete resources removed from Git
+      selfHeal: true # revert manual cluster edits back to Git state
+      allowEmpty: false
+    syncOptions:
+      - CreateNamespace=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+      # Server-side apply avoids annotation-size limits and field-manager
+      # conflicts with HPA-managed replica counts.
+      - ServerSideApply=true
+      - RespectIgnoreDifferences=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+
+  # HPA owns replica count after install; do not fight it on every sync.
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+
+  revisionHistoryLimit: 10

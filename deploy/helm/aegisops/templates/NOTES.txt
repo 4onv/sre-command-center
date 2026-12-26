@@ -1,0 +1,24 @@
+AegisOps API {{ .Chart.AppVersion }} installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Check rollout:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "aegisops.fullname" . }}
+  kubectl -n {{ .Release.Namespace }} get pods,svc,hpa -l app.kubernetes.io/instance={{ .Release.Name }}
+
+Smoke test without ingress:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "aegisops.fullname" . }} 8000:{{ .Values.service.port }}
+  curl -s localhost:8000/healthz
+  curl -s localhost:8000/api/v1/topology | head -c 300
+
+{{- if .Values.ingress.enabled }}
+Ingress host(s):
+{{- range .Values.ingress.hosts }}
+  https://{{ .host }}/
+{{- end }}
+Point DNS at your ingress controller's external IP/hostname, and set
+config.corsOrigins to the console origin before going live.
+{{- end }}
+
+Next steps:
+  - Alert rules:  observability/prometheus-rules.yaml
+  - Dashboard:    observability/grafana-dashboard.json
+  - GitOps:       deploy/argocd/application.yaml

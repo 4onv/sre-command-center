@@ -1,0 +1,144 @@
+# AegisOps API — default values. Override per environment, e.g.
+#   helm upgrade --install aegisops ./deploy/helm/aegisops \
+#     -n aegisops --create-namespace \
+#     --set image.repository=acraegisopsdev.azurecr.io/aegisops-api \
+#     --set image.tag=1.0.0
+# On AWS, point image.repository at the ECR URL instead; nothing else changes.
+
+replicaCount: 3
+
+image:
+  # Azure default (ACR). AWS example: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/aegisops-api
+  repository: acraegisopsdev.azurecr.io/aegisops-api
+  tag: "1.0.0" # pinned — never "latest" (policy POL-001)
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: [] # not needed on AKS/EKS: node identity pulls (AcrPull / ECR read)
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  # Azure workload identity: set the client-id annotation and create the
+  # matching federated credential. On EKS use eks.amazonaws.com/role-arn (IRSA).
+  annotations: {}
+    # azure.workload.identity/client-id: "<managed-identity-client-id>"
+  name: ""
+
+podAnnotations:
+  # Prometheus scrape hints (harmless without a Prometheus operator).
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8000"
+  prometheus.io/path: /healthz
+
+podLabels:
+  app.kubernetes.io/part-of: aegisops
+  owner: platform
+
+# Pod-level security: non-root, seccomp RuntimeDefault.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# Container-level security: read-only root FS, no privilege escalation,
+# all capabilities dropped. Satisfies backend policy rules POL-002..005.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 10001
+  capabilities:
+    drop:
+      - ALL
+
+config:
+  logLevel: INFO
+  # Tighten to the console origin in production, e.g. https://subhasis0007.github.io
+  corsOrigins: "*"
+  appVersion: "1.0.0"
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8000
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    # cert-manager (install separately): uncomment to get a Let's Encrypt cert.
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: aegisops.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  # tls:
+  #   - hosts: [aegisops.example.com]
+  #     secretName: aegisops-tls
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Spread replicas across nodes and zones so one node/AZ loss is not an outage.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: aegisops
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: aegisops
+
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: aegisops
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 50
+        preference:
+          matchExpressions:
+            - key: workload-type
+              operator: In
+              values: [apps]
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to call the API (ingress controller namespace).
+  ingressFromNamespaces:
+    - ingress-nginx
+  # Egress: DNS only by default — the API makes no external calls.
+  allowDnsEgress: true
+
+nodeSelector: {}
+tolerations: []
