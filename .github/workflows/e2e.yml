@@ -29,6 +29,9 @@ jobs:
       - name: Unit tests (policy engine + SLO parsing)
         run: node --test services/test/policy.test.mjs services/test/hardening.test.mjs services/test/controller-safety.test.mjs
 
+      - name: Incident correlation regression
+        run: python3 tools/test_check_fresh_recovery.py
+
       - name: Local integration test (no Docker)
         run: node services/test/e2e-local.mjs
 
@@ -60,6 +63,7 @@ jobs:
 
       - name: Inject 100% errors into payments + traffic
         run: |
+          curl -fs http://localhost:8080/incidents > "$RUNNER_TEMP/incidents-before-compose.json"
           curl -fs -X POST localhost:8080/chaos/payments -H 'content-type: application/json' -H 'Authorization: Bearer aegis-dev-token-change-me' \
             -d '{"errorRate":1}'
           node tools/loadgen.mjs --url http://localhost:8080 --rps 30 --seconds 6 || true
@@ -76,13 +80,17 @@ jobs:
 
       - name: Assert controller auto-remediated and verified recovery
         run: |
+          recovered=0
           for i in $(seq 1 30); do
-            if curl -fs localhost:8080/incidents | grep -q '"state":"resolved"'; then
-              echo "incident resolved"; break
+            if curl -fs localhost:8080/incidents | python3 tools/check-fresh-recovery.py "$RUNNER_TEMP/incidents-before-compose.json"; then
+              recovered=1; break
             fi
             sleep 2
           done
           curl -fs localhost:8080/incidents
+          if [ "$recovered" != "1" ]; then
+            echo "FAIL: new payments fault was not resolved"; exit 1
+          fi
           # Payments must serve again and chaos must be cleared.
           curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
             -d '{"amount":100}'
@@ -198,6 +206,7 @@ jobs:
             curl -s -X POST localhost:18080/api/payments -H 'content-type: application/json' \
               -d '{"amount":100}' >/dev/null
           done
+          curl -fs localhost:18080/incidents > "$RUNNER_TEMP/incidents-before-kind.json"
           curl -fs -X POST localhost:18080/chaos/payments -H 'content-type: application/json' -H 'Authorization: Bearer aegis-dev-token-change-me' \
             -d '{"errorRate":1}'
           for i in $(seq 1 20); do
@@ -208,7 +217,7 @@ jobs:
           recovered=0
           for i in $(seq 1 45); do
             if curl -fs localhost:18080/alerts | grep -q '"service":"payments"' && \
-               curl -fs localhost:18080/incidents | grep -q '"state":"resolved"'; then
+               curl -fs localhost:18080/incidents | python3 tools/check-fresh-recovery.py "$RUNNER_TEMP/incidents-before-kind.json"; then
               echo "alert + auto-recovery verified in kind"; recovered=1; break
             fi
             sleep 2
