@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SRE Command Center — SLO, Kubernetes Rightsizing, CI/CD &amp; Runbooks</title>
+<meta name="description" content="Interactive DevOps/SRE toolkit by Subhasis Nanda: SLO & error budget calculator, Kubernetes rightsizing, CI/CD pipeline visualizer with GitHub Actions and Azure DevOps YAML generation, and incident runbook generator.">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1220'/%3E%3Cpath d='M6 20 L12 20 L15 10 L19 24 L22 20 L26 20' stroke='%2338bdf8' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top" aria-label="SRE Command Center home">
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0b1220"/><path d="M6 20 L12 20 L15 10 L19 24 L22 20 L26 20" stroke="#38bdf8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>SRE Command Center</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#slo">SLO</a>
+      <a href="#k8s">Kubernetes</a>
+      <a href="#pipeline">CI/CD</a>
+      <a href="#runbook">Runbook</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#about">About</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <section class="hero" id="top">
+    <p class="eyebrow">Multi-Cloud DevOps · SRE · Azure + AWS · AZ-400</p>
+    <h1>Reliability tools I actually use, in one page.</h1>
+    <p class="lede">Four working tools — SLO &amp; error-budget maths, Kubernetes rightsizing,
+      a CI/CD pipeline builder that emits real GitHub Actions and Azure DevOps YAML, and an
+      incident runbook generator. No sign-up, no backend: every calculation runs in your browser.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#slo">Try the SLO calculator</a>
+      <a class="btn" href="https://github.com/Subhasis0007" target="_blank" rel="noopener">GitHub profile</a>
+      <a class="btn" href="https://www.linkedin.com/in/subhasis-n-278524190" target="_blank" rel="noopener">LinkedIn</a>
+    </div>
+    <ul class="stat-strip" aria-label="Highlights">
+      <li><strong>4</strong><span>interactive tools</span></li>
+      <li><strong>2</strong><span>YAML generators</span></li>
+      <li><strong>0</strong><span>backend / tracking</span></li>
+      <li><strong>100%</strong><span>static, GitHub Pages</span></li>
+    </ul>
+  </section>
+
+  <!-- 1. SLO -->
+  <section class="card" id="slo" aria-labelledby="slo-heading">
+    <h2 id="slo-heading">1 · SLO &amp; Error Budget Calculator</h2>
+    <p class="section-intro">How much downtime can you afford, how much budget have you burned,
+      and when should burn-rate alerts page you? Alert thresholds follow the Google SRE Workbook
+      multi-window strategy.</p>
+    <div class="grid-2">
+      <form id="slo-form" class="form" autocomplete="off">
+        <div class="field">
+          <label for="slo-target">Target SLO (%)</label>
+          <input id="slo-target" type="number" min="90" max="99.999" step="0.01" value="99.9">
+        </div>
+        <div class="field">
+          <label for="slo-window">Window (days)</label>
+          <input id="slo-window" type="number" min="1" max="365" step="1" value="30">
+        </div>
+        <div class="field">
+          <label for="slo-downtime">Observed downtime (minutes)</label>
+          <input id="slo-downtime" type="number" min="0" step="1" value="18">
+        </div>
+        <div class="field">
+          <label for="slo-incidents">Incidents in window</label>
+          <input id="slo-incidents" type="number" min="0" step="1" value="2">
+        </div>
+      </form>
+      <div class="results" aria-live="polite">
+        <div class="meter" role="img" aria-label="Error budget consumed meter">
+          <div class="meter-fill" id="slo-meter"></div>
+        </div>
+        <dl class="kv" id="slo-results"></dl>
+        <p class="verdict" id="slo-verdict"></p>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table id="slo-alerts">
+        <caption>Burn-rate alert thresholds for this SLO</caption>
+        <thead><tr>
+          <th scope="col">Alert</th><th scope="col">Burn rate</th>
+          <th scope="col">Windows (long/short)</th><th scope="col">Budget consumed</th>
+          <th scope="col">Outage to trigger</th><th scope="col">Budget gone in</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2. Kubernetes -->
+  <section class="card" id="k8s" aria-labelledby="k8s-heading">
+    <h2 id="k8s-heading">2 · Kubernetes Rightsizing Calculator</h2>
+    <p class="section-intro">Compare pod requests against allocatable node capacity (10% reserved
+      for system daemons), spot over/under-provisioning, and get recommended requests, node count
+      and cost impact.</p>
+    <div class="grid-2">
+      <form id="k8s-form" class="form form-wide" autocomplete="off">
+        <div class="field"><label for="k8s-replicas">Replicas</label>
+          <input id="k8s-replicas" type="number" min="1" step="1" value="6"></div>
+        <div class="field"><label for="k8s-cpu-req">CPU request / pod (millicores)</label>
+          <input id="k8s-cpu-req" type="number" min="0" step="10" value="500"></div>
+        <div class="field"><label for="k8s-cpu-limit">CPU limit / pod (millicores)</label>
+          <input id="k8s-cpu-limit" type="number" min="0" step="10" value="1000"></div>
+        <div class="field"><label for="k8s-mem-req">Memory request / pod (Mi)</label>
+          <input id="k8s-mem-req" type="number" min="0" step="16" value="512"></div>
+        <div class="field"><label for="k8s-mem-limit">Memory limit / pod (Mi)</label>
+          <input id="k8s-mem-limit" type="number" min="0" step="16" value="1024"></div>
+        <div class="field"><label for="k8s-node-cpu">Node CPU (millicores)</label>
+          <input id="k8s-node-cpu" type="number" min="1" step="500" value="4000"></div>
+        <div class="field"><label for="k8s-node-mem">Node memory (Mi)</label>
+          <input id="k8s-node-mem" type="number" min="1" step="1024" value="16384"></div>
+        <div class="field"><label for="k8s-nodes">Node count</label>
+          <input id="k8s-nodes" type="number" min="1" step="1" value="3"></div>
+        <div class="field"><label for="k8s-cpu-util">Observed CPU utilisation (% of request)</label>
+          <input id="k8s-cpu-util" type="number" min="0" max="200" step="1" value="35"></div>
+        <div class="field"><label for="k8s-mem-util">Observed memory utilisation (% of request)</label>
+          <input id="k8s-mem-util" type="number" min="0" max="200" step="1" value="55"></div>
+        <div class="field"><label for="k8s-cost">Cost per node / month (your currency)</label>
+          <input id="k8s-cost" type="number" min="0" step="1" value="150"></div>
+      </form>
+      <div class="results" aria-live="polite">
+        <dl class="kv" id="k8s-results"></dl>
+        <h3>Recommendations</h3>
+        <ul class="warnings" id="k8s-warnings"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Pipeline -->
+  <section class="card" id="pipeline" aria-labelledby="pipeline-heading">
+    <h2 id="pipeline-heading">3 · CI/CD Pipeline Visualizer</h2>
+    <p class="section-intro">Toggle stages to design a pipeline. The diagram, duration estimate and
+      both YAML files update live — the same workflow expressed for GitHub Actions and Azure DevOps.</p>
+    <fieldset class="stage-picker">
+      <legend>Pipeline stages</legend>
+      <div id="stage-options" class="stage-options"></div>
+    </fieldset>
+    <div class="pipeline-diagram" id="pipeline-diagram" aria-live="polite"
+         aria-label="Generated pipeline diagram"></div>
+    <p class="pipeline-meta" id="pipeline-meta"></p>
+    <div class="grid-2">
+      <div class="code-block">
+        <div class="code-head"><h3>GitHub Actions</h3>
+          <button type="button" class="btn btn-small" data-copy="yaml-gha">Copy YAML</button></div>
+        <pre><code id="yaml-gha"></code></pre>
+      </div>
+      <div class="code-block">
+        <div class="code-head"><h3>Azure DevOps</h3>
+          <button type="button" class="btn btn-small" data-copy="yaml-ado">Copy YAML</button></div>
+        <pre><code id="yaml-ado"></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Runbook -->
+  <section class="card" id="runbook" aria-labelledby="runbook-heading">
+    <h2 id="runbook-heading">4 · Incident Runbook Generator</h2>
+    <p class="section-intro">Pick severity and symptoms; get a structured runbook — detect, triage,
+      mitigate, communicate, postmortem — ready to copy or download as Markdown for your wiki or repo.</p>
+    <div class="grid-2">
+      <form id="runbook-form" class="form" autocomplete="off">
+        <div class="field"><label for="rb-service">Service name</label>
+          <input id="rb-service" type="text" value="orders-api"></div>
+        <div class="field"><label for="rb-type">Service type</label>
+          <select id="rb-type">
+            <option>AKS microservice</option>
+            <option>API service</option>
+            <option>Azure Function</option>
+            <option>Logic App workflow</option>
+            <option>Database-backed service</option>
+            <option>Static web app</option>
+          </select></div>
+        <div class="field"><label for="rb-severity">Severity</label>
+          <select id="rb-severity">
+            <option value="SEV1">SEV1 — Critical</option>
+            <option value="SEV2" selected>SEV2 — Major</option>
+            <option value="SEV3">SEV3 — Minor</option>
+            <option value="SEV4">SEV4 — Low</option>
+          </select></div>
+        <fieldset class="field symptoms">
+          <legend>Symptoms</legend>
+          <label><input type="checkbox" name="symptom" value="high-latency"> High latency</label>
+          <label><input type="checkbox" name="symptom" value="error-spike" checked> 5xx error spike</label>
+          <label><input type="checkbox" name="symptom" value="pod-crashloop" checked> Pod CrashLoopBackOff</label>
+          <label><input type="checkbox" name="symptom" value="db-saturation"> Database saturation</label>
+          <label><input type="checkbox" name="symptom" value="traffic-surge"> Traffic surge</label>
+          <label><input type="checkbox" name="symptom" value="cert-expiry"> Certificate expiry</label>
+        </fieldset>
+      </form>
+      <div class="code-block">
+        <div class="code-head"><h3>Generated runbook</h3>
+          <span>
+            <button type="button" class="btn btn-small" data-copy="runbook-output">Copy</button>
+            <button type="button" class="btn btn-small" id="runbook-download">Download .md</button>
+          </span></div>
+        <pre class="runbook-pre"><code id="runbook-output"></code></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Architecture -->
+  <section class="card" id="architecture" aria-labelledby="arch-heading">
+    <h2 id="arch-heading">Platform Architecture</h2>
+    <p class="section-intro">The Azure platform pattern behind my DevOps projects: GitOps delivery
+      to AKS, API management at the edge, and observability wired in from day one.</p>
+    <div class="arch-scroll">
+    <svg class="arch" viewBox="0 0 960 430" role="img"
+         aria-label="Architecture diagram: developers push to GitHub and Azure DevOps, CI builds images to Azure Container Registry, Argo CD deploys to AKS behind Azure API Management, with Key Vault for secrets and Prometheus, Grafana and Log Analytics for observability.">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#38bdf8"/>
+        </marker>
+      </defs>
+      <!-- boxes -->
+      <g font-family="inherit">
+        <rect x="20" y="40" width="170" height="64" rx="10" class="box"/><text x="105" y="68" class="t">Developers</text><text x="105" y="88" class="s">Git push / PR</text>
+        <rect x="240" y="20" width="190" height="64" rx="10" class="box"/><text x="335" y="48" class="t">GitHub Actions</text><text x="335" y="68" class="s">lint · test · SAST · scan</text>
+        <rect x="240" y="110" width="190" height="64" rx="10" class="box"/><text x="335" y="138" class="t">Azure DevOps</text><text x="335" y="158" class="s">YAML CI/CD · approvals</text>
+        <rect x="480" y="65" width="180" height="64" rx="10" class="box"/><text x="570" y="93" class="t">Azure Container</text><text x="570" y="113" class="s">Registry (ACR)</text>
+        <rect x="480" y="190" width="180" height="64" rx="10" class="box"/><text x="570" y="218" class="t">Argo CD</text><text x="570" y="238" class="s">GitOps sync · canary</text>
+        <rect x="710" y="125" width="220" height="110" rx="10" class="box box-accent"/><text x="820" y="155" class="t">AKS Cluster</text><text x="820" y="178" class="s">microservices · HPA</text><text x="820" y="198" class="s">Helm · namespaces per env</text>
+        <rect x="710" y="20" width="220" height="64" rx="10" class="box"/><text x="820" y="48" class="t">Azure API Management</text><text x="820" y="68" class="s">edge · auth · rate limits</text>
+        <rect x="20" y="300" width="200" height="64" rx="10" class="box"/><text x="120" y="328" class="t">Azure Key Vault</text><text x="120" y="348" class="s">secrets · certificates</text>
+        <rect x="270" y="300" width="210" height="64" rx="10" class="box"/><text x="375" y="328" class="t">Prometheus + Grafana</text><text x="375" y="348" class="s">metrics · SLO dashboards</text>
+        <rect x="530" y="300" width="210" height="64" rx="10" class="box"/><text x="635" y="328" class="t">Log Analytics</text><text x="635" y="348" class="s">logs · alerts · App Insights</text>
+        <rect x="780" y="300" width="150" height="64" rx="10" class="box"/><text x="855" y="328" class="t">Users</text><text x="855" y="348" class="s">HTTPS traffic</text>
+      </g>
+      <!-- arrows -->
+      <g stroke="#38bdf8" stroke-width="2" fill="none">
+        <path d="M190 60 L236 52" marker-end="url(#arrow)"/>
+        <path d="M190 84 L236 132" marker-end="url(#arrow)"/>
+        <path d="M430 52 L476 82" marker-end="url(#arrow)"/>
+        <path d="M430 142 L476 112" marker-end="url(#arrow)"/>
+        <path d="M570 129 L570 186" marker-end="url(#arrow)"/>
+        <path d="M660 222 L706 195" marker-end="url(#arrow)"/>
+        <path d="M820 84 L820 121" marker-end="url(#arrow)"/>
+        <path d="M855 300 L840 239" marker-end="url(#arrow)"/>
+        <path d="M760 235 L700 310" marker-end="url(#arrow)" stroke-dasharray="5 4"/>
+        <path d="M730 235 L650 296" marker-end="url(#arrow)" stroke-dasharray="5 4"/>
+        <path d="M220 322 L480 240" marker-end="url(#arrow)" stroke-dasharray="5 4"/>
+      </g>
+    </svg>
+    </div>
+    <ul class="arch-notes">
+      <li><strong>Delivery:</strong> CI builds and scans images into ACR; Argo CD reconciles AKS
+        from Git, so deploys are auditable and rollbacks are a git revert.</li>
+      <li><strong>Edge:</strong> APIM handles auth, throttling and versioning before traffic
+        reaches the cluster.</li>
+      <li><strong>Reliability:</strong> Prometheus/Grafana track SLOs and burn rate;
+        Log Analytics + App Insights cover logs, traces and alerting.</li>
+      <li><strong>Security:</strong> Key Vault + managed identities — no secrets in code or images.</li>
+    </ul>
+  </section>
+
+  <!-- 6. About -->
+  <section class="card" id="about" aria-labelledby="about-heading">
+    <h2 id="about-heading">About the Author</h2>
+    <p><strong>Subhasis Nanda</strong> — Multi-Cloud DevOps Engineer (Azure + AWS) and SRE based in
+      Bengaluru, India. Azure Integration &amp; .NET background, AZ-400 DevOps Engineer Expert,
+      working with Azure DevOps, GitHub Actions, Kubernetes/AKS, Docker, Terraform, Bicep,
+      Argo CD, Prometheus and Grafana.</p>
+    <ul class="badges" aria-label="Tech stack">
+      <li>Microsoft Azure</li><li>AWS</li><li>Kubernetes</li><li>Docker</li><li>Terraform</li>
+      <li>Bicep</li><li>Azure DevOps</li><li>GitHub Actions</li><li>Argo CD</li><li>Helm</li>
+      <li>Prometheus</li><li>Grafana</li><li>Linux</li><li>AZ-400</li>
+    </ul>
+    <p>
+      <a class="btn" href="https://github.com/Subhasis0007" target="_blank" rel="noopener">github.com/Subhasis0007</a>
+      <a class="btn" href="https://www.linkedin.com/in/subhasis-n-278524190" target="_blank" rel="noopener">LinkedIn profile</a>
+    </p>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>SRE Command Center · Built with vanilla HTML/CSS/JS · Deployed on GitHub Pages via GitHub Actions ·
+      MIT License · © 2026 Subhasis Nanda</p>
+  </div>
+</footer>
+
+<p class="toast" id="toast" role="status" aria-live="polite"></p>
+
+<script src="calculators.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
