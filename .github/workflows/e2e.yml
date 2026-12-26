@@ -27,7 +27,7 @@ jobs:
         with: { node-version: "20" }
 
       - name: Unit tests (policy engine + SLO parsing)
-        run: node --test services/test/policy.test.mjs
+        run: node --test services/test/policy.test.mjs services/test/hardening.test.mjs
 
       - name: Local integration test (no Docker)
         run: node services/test/e2e-local.mjs
@@ -56,7 +56,7 @@ jobs:
 
       - name: Inject 100% errors into payments + traffic
         run: |
-          curl -fs -X POST localhost:8080/chaos/payments -H 'content-type: application/json' \
+          curl -fs -X POST localhost:8080/chaos/payments -H 'content-type: application/json' -H 'Authorization: Bearer aegis-dev-token-change-me' \
             -d '{"errorRate":1}'
           node tools/loadgen.mjs --url http://localhost:8080 --rps 30 --seconds 6 || true
 
@@ -93,7 +93,7 @@ jobs:
 
       - name: Kill payments — assert restart-policy recovery
         run: |
-          curl -fs -X POST localhost:8080/chaos/payments/kill || true
+          curl -fs -X POST localhost:8080/chaos/payments/kill -H 'Authorization: Bearer aegis-dev-token-change-me' || true
           for i in $(seq 1 30); do
             if curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
                  -d '{"amount":250}' >/dev/null 2>&1; then
@@ -117,7 +117,7 @@ jobs:
           curl -s localhost:8080/status > e2e-logs/status.json || true
           curl -s localhost:8080/alerts > e2e-logs/alerts.json || true
           curl -s localhost:8080/incidents > e2e-logs/incidents.json || true
-          curl -s localhost:8084/audit > e2e-logs/audit.json || true
+          curl -s -H 'Authorization: Bearer aegis-dev-token-change-me' localhost:8084/audit > e2e-logs/audit.json || true
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -167,9 +167,15 @@ jobs:
             --set services.inventory.replicas=1 \
             --set services.gateway.replicas=1 \
             --set gatewayHpa.enabled=false
-          kubectl -n aegisops rollout status deploy/gateway --timeout=180s
-          kubectl -n aegisops rollout status deploy/payments --timeout=180s
-          kubectl -n aegisops rollout status deploy/controller --timeout=180s
+          for d in gateway orders payments inventory controller redis; do
+            if ! kubectl -n aegisops rollout status deploy/$d --timeout=180s; then
+              echo "ROLLOUT FAILED: $d"
+              kubectl -n aegisops get pods,events --sort-by=.lastTimestamp | tail -40
+              kubectl -n aegisops describe deploy/$d | tail -40
+              kubectl -n aegisops logs deploy/$d --tail=100 || true
+              exit 1
+            fi
+          done
           kubectl -n aegisops get pods
 
       - name: Smoke + chaos + recovery via port-forward
@@ -183,7 +189,7 @@ jobs:
             curl -s -X POST localhost:18080/api/payments -H 'content-type: application/json' \
               -d '{"amount":100}' >/dev/null
           done
-          curl -fs -X POST localhost:18080/chaos/payments -H 'content-type: application/json' \
+          curl -fs -X POST localhost:18080/chaos/payments -H 'content-type: application/json' -H 'Authorization: Bearer aegis-dev-token-change-me' \
             -d '{"errorRate":1}'
           for i in $(seq 1 20); do
             curl -s -X POST localhost:18080/api/payments -H 'content-type: application/json' \
