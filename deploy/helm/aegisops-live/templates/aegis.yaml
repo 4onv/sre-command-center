@@ -38,7 +38,9 @@ spec:
   template:
     metadata: { labels: { app: redis, app.kubernetes.io/part-of: aegis } }
     spec:
-      securityContext: { runAsNonRoot: true, runAsUser: 999, seccompProfile: { type: RuntimeDefault } }
+      # Official Alpine Redis uses UID 999/GID 1000. fsGroup makes
+      # the emptyDir /data writable for AOF without running as root.
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: redis
           image: {{ .Values.redis.image }}
@@ -201,7 +203,15 @@ spec:
   ingress:
     - from:
         - podSelector: { matchLabels: { app.kubernetes.io/part-of: aegis } }
-    - to:
-        - podSelector: { matchLabels: { app: gateway } }
-      ports: [{ port: {{ .Values.services.gateway.port }} }]
+---
+# Ingress rules select the destination via spec.podSelector, not "to".
+# Only the gateway gets an external ingress exception.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: aegis-gateway-ingress }
+spec:
+  podSelector: { matchLabels: { app: gateway, app.kubernetes.io/part-of: aegis } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: {{ .Values.services.gateway.port }}, protocol: TCP }]
 {{- end }}
