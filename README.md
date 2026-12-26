@@ -1,5 +1,16 @@
 # Aegis — SLO-Driven Self-Healing Kubernetes Platform
 
+**The problem, in plain words:** it is 2 AM and the payment service
+starts failing. Normally a human gets paged, wakes up, hunts the bad
+change, and rolls it back — 30–60 minutes of failed payments.
+
+**What Aegis does:** it fixes that automatically in about a minute.
+It watches real error rates (Prometheus), and when payments burn
+their error budget too fast, a controller checks safety policy
+(blast radius, freeze windows), rolls back / restarts the service,
+verifies payments work again, and writes the incident report.
+Detect → decide → fix → verify. No human paged for a known fault.
+
 **Core loop (real, tested):** services emit RED metrics → Prometheus
 recording rules compute multi-window burn rate → alert → controller
 evaluates policy (blast radius, error budget, freeze windows, flap

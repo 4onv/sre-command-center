@@ -8,7 +8,11 @@ services:
   orders:    { port: 8081, replicas: 2 }
   payments:  { port: 8082, replicas: 2 }
   inventory: { port: 8083, replicas: 2 }
-  gateway:   { port: 8080, replicas: 2, serviceType: LoadBalancer }
+  # Gateway holds in-memory SLO/alert state and controller holds
+  # incident state: both stay single-replica until that state moves
+  # to a shared store (see docs/aegis-architecture.md). Scaling them
+  # today would split alerts/incidents across pods.
+  gateway:   { port: 8080, replicas: 1, serviceType: LoadBalancer }
   controller: { port: 8084, replicas: 1 }   # single remediation brain
 
 slo:
@@ -22,8 +26,10 @@ controller:
   freezeWindows: ""        # e.g. "22:00-06:00"
 
 gatewayHpa:
-  enabled: true
-  minReplicas: 2
+  # Disabled while gateway SLO/alert state is in-memory (see above);
+  # enable after moving state to a shared store.
+  enabled: false
+  minReplicas: 1
   maxReplicas: 10
   targetCpuUtilization: 70
 
