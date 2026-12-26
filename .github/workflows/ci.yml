@@ -1,0 +1,124 @@
+# AegisOps CI — runs on every push/PR. The static console itself is
+# published by deploy.yml (GitHub Pages); this workflow guards code quality:
+# JS tests, Python syntax + API tests, YAML parsing, Docker build, Helm lint.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (JS + Python + YAML)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: JS tests
+        run: node --test tests/*.test.mjs
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python deps (+ test-only pytest/httpx/pyyaml)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt pytest httpx pyyaml
+
+      - name: Python syntax check
+        run: python -m py_compile backend/main.py backend/tests/test_api.py
+
+      - name: Backend API tests
+        run: python -m pytest backend/tests/ -q
+
+      - name: YAML lint (parse every manifest; Helm templates excluded)
+        run: |
+          python - <<'PY'
+          import pathlib, sys, yaml
+          bad = []
+          for p in pathlib.Path('.').rglob('*.y*ml'):
+              if 'templates' in p.parts:  # Helm Go templates are not plain YAML
+                  continue
+              try:
+                  list(yaml.safe_load_all(p.read_text()))
+              except Exception as e:
+                  bad.append(f'{p}: {e}')
+          print('\n'.join(bad) if bad else 'All YAML files parse.')
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: JSON lint (Grafana dashboard, Bicep parameters)
+        run: |
+          python -m json.tool observability/grafana-dashboard.json > /dev/null
+          python -m json.tool infra/bicep/main.parameters.json > /dev/null
+          echo "JSON files parse."
+
+  docker:
+    name: Docker build (backend)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image (no push — publishing is the release pipeline's job)
+        run: docker build -t aegisops-api:ci backend/
+
+      - name: Smoke test the image
+        run: |
+          docker run -d --name aegisops-ci -p 8000:8000 aegisops-api:ci
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/healthz; then echo; break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8000/readyz
+          echo
+          curl -sf -X POST http://127.0.0.1:8000/api/v1/slo \
+            -H 'Content-Type: application/json' \
+            -d '{"target_percent": 99.9, "window_days": 30, "downtime_minutes": 10}'
+          echo
+          docker rm -f aegisops-ci
+
+  helm:
+    name: Helm lint & template
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.2
+
+      - name: Helm lint
+        run: helm lint deploy/helm/aegisops
+
+      - name: Helm template (render check)
+        run: helm template aegisops deploy/helm/aegisops --namespace aegisops > /tmp/rendered.yaml
+
+      - name: Validate rendered manifests parse as YAML
+        run: |
+          python -m pip install --quiet pyyaml
+          python - <<'PY'
+          import yaml
+          docs = [d for d in yaml.safe_load_all(open('/tmp/rendered.yaml')) if d]
+          kinds = sorted({d['kind'] for d in docs})
+          print(f'{len(docs)} rendered resources: {", ".join(kinds)}')
+          assert 'Deployment' in kinds and 'Service' in kinds
+          PY
