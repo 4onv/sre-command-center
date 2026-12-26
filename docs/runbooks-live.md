@@ -1,0 +1,72 @@
+# Aegis Live Runbooks
+
+For the real running system (Compose or Kubernetes). Simulation
+runbooks live in `docs/runbooks.md`.
+
+## Fast burn (AegisFastBurn — page)
+
+Burn rate >14.4x over 1h and 5m: ~2% of monthly budget gone in an
+hour if it continues. Treat as an active incident.
+
+1. Check controller state first — automation may already be acting:
+   `curl localhost:8080/incidents` and `curl localhost:8084/audit`.
+2. Identify scope: Grafana "Aegis Live" → error ratio by service;
+   `curl localhost:8080/slo` for budget remaining.
+3. If a deploy/canary is in flight: abort it
+   (`kubectl argo rollouts abort payments -n aegisops`) — do not wait
+   for analysis if users are impacted.
+4. If chaos/drill: reset it — `curl -X POST localhost:8080/chaos/<svc>/reset`.
+5. Verify: error ratio falling for 5m, burn rate <1x, incident
+   resolved in `/incidents`, postmortem generated.
+6. Budget check: if budget remaining <10%, freeze non-essential
+   deploys until the window recovers; tell stakeholders.
+
+## Slow burn (AegisSlowBurn — ticket)
+
+Burn >6x over 6h+30m. Not a page, but budget is leaking.
+
+1. Find the top error route: Prometheus
+   `topk(5, sum by (service,route) (rate(http_requests_total{status=~"5.."}[30m])))`.
+2. Correlate with deploys/config changes in the last 6h.
+3. File a ticket with burn graph + budget impact; fix within the
+   sprint or explicitly accept the burn with product sign-off.
+
+## Service down (AegisServiceDown — page)
+
+1. `curl localhost:8080/status` — which service, chaos state.
+2. Compose: `docker compose ps`, `docker compose logs <svc>`.
+   Kubernetes: `kubectl -n aegisops get pods`, `describe pod`,
+   `logs --previous` for crash reason.
+3. Controller should already have an incident; if state is
+   `paged_human`, read the policy reason (blast radius / flap
+   damping) before acting manually.
+4. Restart manually only if automation is stood down:
+   `docker compose restart <svc>` /
+   `kubectl -n aegisops rollout restart deploy/<svc>`.
+5. Verify `/health` green and traffic succeeding; confirm incident
+   resolved; attach postmortem to the incident ticket.
+
+## Chaos drill (planned)
+
+1. Announce window; confirm no freeze window conflicts
+   (`FREEZE_WINDOWS`) unless testing freeze behavior itself.
+2. Baseline load: `node tools/loadgen.mjs --rps 20 --seconds 30`
+   or `k6 run tools/k6-load.js`.
+3. Inject: errors `{"errorRate":1}`, latency `{"latencyMs":800}`,
+   or kill `POST /chaos/<svc>/kill`.
+4. Expected: burn alert fires → policy decision in audit →
+   remediation → verification → resolved incident + postmortem.
+5. Drill fails if: no alert in 2m, no incident, recovery unverified,
+   or automation acted outside policy. File a bug, don't just retry.
+
+## Controller paged a human (policy stand-down)
+
+Reasons: blast-radius cap, flap damping (≥5 actions/hour), or
+freeze deferral. This is automation working as designed.
+
+1. Read `/audit` for the exact policy reason.
+2. Fix root cause manually; automation resumes once the service is
+   healthy or the cap clears.
+3. If the cap itself is wrong for the situation, change it via env
+   (`MAX_CONCURRENT_REMEDIATIONS`) with a second pair of eyes —
+   never silently.

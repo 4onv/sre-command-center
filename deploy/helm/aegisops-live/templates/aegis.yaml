@@ -1,0 +1,105 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aegis-config
+  labels: { app.kubernetes.io/part-of: aegis }
+data:
+  ORDERS_URL: http://orders:{{ .Values.services.orders.port }}
+  PAYMENTS_URL: http://payments:{{ .Values.services.payments.port }}
+  INVENTORY_URL: http://inventory:{{ .Values.services.inventory.port }}
+  CONTROLLER_URL: http://controller:{{ .Values.services.controller.port }}
+  GATEWAY_URL: http://gateway:{{ .Values.services.gateway.port }}
+{{- range $name, $svc := .Values.services }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: { app: {{ $name }}, app.kubernetes.io/part-of: aegis }
+spec:
+  replicas: {{ $svc.replicas }}
+  {{- if eq $name "controller" }}
+  strategy: { type: Recreate }
+  {{- end }}
+  selector: { matchLabels: { app: {{ $name }} } }
+  template:
+    metadata:
+      labels: { app: {{ $name }} }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ $svc.port }}"
+        prometheus.io/path: /metrics
+    spec:
+      containers:
+        - name: {{ $name }}
+          image: {{ $.Values.image.repositoryPrefix }}/{{ $name }}:{{ $.Values.image.tag }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports: [{ containerPort: {{ $svc.port }} }]
+          env:
+            - { name: PORT, value: "{{ $svc.port }}" }
+            {{- if eq $name "gateway" }}
+            - { name: SLO_POLL_MS, value: {{ $.Values.slo.pollMs | quote }} }
+            - { name: SLO_TARGET, value: {{ $.Values.slo.target | quote }} }
+            {{- end }}
+            {{- if eq $name "controller" }}
+            - { name: POLL_MS, value: {{ $.Values.controller.pollMs | quote }} }
+            - { name: REMEDIATE_DELAY_MS, value: {{ $.Values.controller.remediateDelayMs | quote }} }
+            - { name: MAX_CONCURRENT_REMEDIATIONS, value: {{ $.Values.controller.maxConcurrentRemediations | quote }} }
+            - { name: FREEZE_WINDOWS, value: {{ $.Values.controller.freezeWindows | quote }} }
+            {{- end }}
+          envFrom: [{ configMapRef: { name: aegis-config } }]
+          readinessProbe:
+            httpGet: { path: {{ if eq $name "gateway" }}/metrics{{ else }}/ready{{ end }}, port: {{ $svc.port }} }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: {{ if eq $name "gateway" }}/metrics{{ else }}/health{{ end }}, port: {{ $svc.port }} }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources: {{- toYaml $.Values.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: { app: {{ $name }}, app.kubernetes.io/part-of: aegis }
+spec:
+  {{- if $svc.serviceType }}
+  type: {{ $svc.serviceType }}
+  {{- end }}
+  selector: { app: {{ $name }} }
+  ports: [{ port: {{ $svc.port }}, targetPort: {{ $svc.port }} }]
+{{- end }}
+{{- if .Values.gatewayHpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: gateway }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: {{ .Values.gatewayHpa.minReplicas }}
+  maxReplicas: {{ .Values.gatewayHpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ .Values.gatewayHpa.targetCpuUtilization }} }
+{{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: payments }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: payments } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: gateway } }

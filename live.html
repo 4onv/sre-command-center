@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AegisOps Live — Real Backend Dashboard</title>
+<style>
+  :root{--bg:#0a1022;--panel:#111827;--edge:#334155;--txt:#e2e8f0;--mut:#94a3b8;
+        --acc:#38bdf8;--grn:#34d399;--amb:#fbbf24;--red:#f87171}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px}
+  h1{font-size:26px;margin:0 0 4px} .sub{color:var(--mut);margin:0 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:16px}
+  .card h2{font-size:17px;margin:0 0 10px;text-transform:capitalize}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px}
+  .up{background:var(--grn)} .down{background:var(--red)} .chaos{background:var(--amb)}
+  .row{display:flex;justify-content:space-between;color:var(--mut);font-size:14px;margin:4px 0}
+  .row b{color:var(--txt)}
+  .bar{height:10px;background:#1e293b;border-radius:6px;overflow:hidden;margin:6px 0 10px}
+  .bar i{display:block;height:100%;background:var(--grn);transition:width .6s}
+  button{background:#1e293b;color:var(--txt);border:1px solid var(--edge);border-radius:8px;
+    padding:7px 11px;margin:3px 3px 0 0;cursor:pointer;font-size:13px}
+  button:hover{border-color:var(--acc)} button.danger:hover{border-color:var(--red);color:var(--red)}
+  input{background:#0b1220;color:var(--txt);border:1px solid var(--edge);border-radius:8px;padding:7px 10px;width:280px}
+  ul{margin:6px 0;padding-left:18px;color:var(--mut);font-size:14px}
+  .firing{color:var(--red);font-weight:700}.resolved{color:var(--grn)}
+  code{color:var(--acc)} .wide{grid-column:1/-1}
+  #conn{font-size:14px;margin-bottom:14px}
+</style>
+</head>
+<body>
+<h1>AegisOps Live — real backend, real chaos, real recovery</h1>
+<p class="sub">Polls the running gateway every 2s. Inject a fault, watch the SLO alert fire,
+  and watch the controller remediate and verify recovery. Nothing here is simulated —
+  if the backend is down, this page says so.</p>
+<div id="conn">
+  Gateway: <input id="gw" value=""> <button onclick="reconnect()">Connect</button>
+  <span id="connState">connecting…</span>
+  <button onclick="sendLoad()">Send load (30 requests)</button>
+</div>
+<div class="grid" id="services"></div>
+<div class="grid" style="margin-top:14px">
+  <div class="card"><h2>SLO alerts</h2><div id="alerts">—</div></div>
+  <div class="card wide"><h2>Remediation incidents</h2><div id="incidents">—</div></div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+// Same-origin when served by the gateway (/dashboard); localhost default
+// when opened from GitHub Pages against a locally running compose stack.
+let GW = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io")
+  ? location.origin : "http://localhost:8080";
+$("gw").value = GW;
+function reconnect(){ GW = $("gw").value.replace(/\/$/,""); poll(); }
+async function j(path, opts){
+  const r = await fetch(GW + path, opts);
+  if(!r.ok && r.status !== 503) throw new Error(path + " " + r.status);
+  return r.json();
+}
+async function chaos(svc, action, body){
+  await fetch(`${GW}/chaos/${svc}${action}`, {method:"POST",
+    headers:{"content-type":"application/json"}, body: JSON.stringify(body||{})});
+  poll();
+}
+async function sendLoad(){
+  const calls = [
+    () => fetch(GW+"/api/orders",{method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({sku:"SKU-100",qty:1,customer:"dashboard"})}),
+    () => fetch(GW+"/api/payments",{method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({amount:499,currency:"INR"})}),
+    () => fetch(GW+"/api/inventory/SKU-100"),
+  ];
+  for(let i=0;i<30;i++){ calls[i%3]().catch(()=>{}); await new Promise(r=>setTimeout(r,60)); }
+  poll();
+}
+function pct(x){ return x===null||x===undefined ? "—" : (x*100).toFixed(2)+"%"; }
+async function poll(){
+  try{
+    const [status, incidents] = await Promise.all([j("/status"), j("/incidents")]);
+    $("connState").textContent = "connected to " + GW;
+    $("connState").style.color = "var(--grn)";
+    const sloBy = Object.fromEntries(status.slo.services.map(s=>[s.service,s]));
+    $("services").innerHTML = Object.entries(status.services).map(([name,s])=>{
+      const slo = sloBy[name] || {};
+      const dot = !s.up ? "down" : (s.chaos && s.chaos.active ? "chaos" : "up");
+      const budget = slo.budgetRemainingPct ?? 100;
+      return `<div class="card"><h2><span class="dot ${dot}"></span>${name}</h2>
+        <div class="row"><span>state</span><b>${s.up ? (s.chaos?.active ? "UP — chaos active" : "UP") : "DOWN"}</b></div>
+        <div class="row"><span>uptime</span><b>${s.uptimeSeconds ?? "—"}s</b></div>
+        <div class="row"><span>chaos</span><b>err ${((s.chaos?.errorRate||0)*100).toFixed(0)}% · +${s.chaos?.latencyMs||0}ms</b></div>
+        <div class="row"><span>availability (window)</span><b>${pct(slo.availability)}</b></div>
+        <div class="row"><span>requests / errors</span><b>${slo.requests ?? 0} / ${slo.errors ?? 0}</b></div>
+        <div class="row"><span>burn rate</span><b>${slo.burnRate?.toFixed(1) ?? "—"}x</b></div>
+        <div class="row"><span>error budget left</span><b>${budget.toFixed(0)}%</b></div>
+        <div class="bar"><i style="width:${budget}%;background:${budget>50?"var(--grn)":budget>10?"var(--amb)":"var(--red)"}"></i></div>
+        <button onclick="chaos('${name}','',{errorRate:1})">Inject 100% errors</button>
+        <button onclick="chaos('${name}','',{latencyMs:800})">Inject 800ms latency</button>
+        <button class="danger" onclick="chaos('${name}','/kill')">Kill process</button>
+        <button onclick="chaos('${name}','/reset')">Reset chaos</button></div>`;
+    }).join("");
+    const a = status.alerts;
+    $("alerts").innerHTML =
+      (a.active.length ? a.active.map(x=>`<p class="firing">FIRING — ${x.message}</p>`).join("")
+                       : "<p>No active alerts.</p>") +
+      (a.history.length ? "<ul>"+a.history.slice(-6).reverse().map(x=>
+        `<li class="${x.state}">${x.state.toUpperCase()} ${x.service} — ${x.ts}</li>`).join("")+"</ul>" : "");
+    $("incidents").innerHTML = incidents.incidents?.length
+      ? incidents.incidents.slice(-5).reverse().map(i=>
+          `<p><b>${i.id}</b> ${i.service} — <span class="${i.state==="resolved"?"resolved":"firing"}">${i.state}</span>
+           (${i.reason})</p><ul>${i.timeline.map(t=>`<li>${t.ts} — ${t.msg}</li>`).join("")}</ul>`).join("")
+      : "<p>No incidents yet. Inject chaos above and watch the controller work.</p>";
+  }catch(e){
+    $("connState").textContent = "cannot reach gateway at " + GW +
+      " — start it with: docker compose up --build";
+    $("connState").style.color = "var(--red)";
+  }
+}
+poll(); setInterval(poll, 2000);
+</script>
+</body>
+</html>

@@ -1,3 +1,41 @@
+# Aegis — SLO-Driven Self-Healing Kubernetes Platform
+
+**Core loop (real, tested):** services emit RED metrics → Prometheus
+recording rules compute multi-window burn rate → alert → controller
+evaluates policy (blast radius, error budget, freeze windows, flap
+damping) → automated action (reset fault / restart / rollback) →
+verification probe → audit log + postmortem timeline.
+
+### Run it end-to-end
+
+```bash
+docker compose up --build          # services + Prometheus + Alertmanager + Grafana
+# Dashboard:  http://localhost:8080/dashboard
+# Grafana:    http://localhost:3000 (admin/admin)   Prometheus: http://localhost:9090
+node tools/loadgen.mjs --rps 20 --seconds 30        # or: k6 run tools/k6-load.js
+curl -X POST localhost:8080/chaos/payments -H 'content-type: application/json' -d '{"errorRate":1}'
+curl localhost:8080/alerts         # SLO burn alert fires
+curl localhost:8080/incidents      # controller remediates + verifies recovery
+curl -X POST localhost:8080/chaos/payments/kill     # process kill -> restart -> verified
+```
+
+No Docker? `node services/test/e2e-local.mjs` runs the identical loop
+with real child processes and asserts alert + auto-recovery.
+Kubernetes: `helm install aegis deploy/helm/aegisops-live -n aegisops --create-namespace`
+(canary + automated rollback: `deploy/rollouts/`).
+Design doc: [docs/aegis-architecture.md](docs/aegis-architecture.md) ·
+Runbooks: [docs/runbooks-live.md](docs/runbooks-live.md) ·
+CI: `.github/workflows/e2e.yml` (compose e2e + kind e2e).
+
+**Honest labels:** services/gateway/SLO engine/chaos/controller are
+real and integration-tested. Compose/Helm/k8s are validated with
+helm/kubectl and exercised in CI (compose + kind). Argo Rollouts and
+Terraform Azure/AWS are deployable templates needing a real cluster /
+cloud account; they are not currently provisioned. The browser
+simulation below (AegisAI) is a separate, labelled simulation layer.
+
+---
+
 # AegisAI — Autonomous Multi-Agent SRE Platform
 
 An extremely complex, end-to-end DevOps/SRE platform you can actually run:

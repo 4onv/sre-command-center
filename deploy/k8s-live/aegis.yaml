@@ -1,0 +1,203 @@
+# Aegis live system on Kubernetes (plain manifests; Helm chart in
+# deploy/helm/aegisops-live is the parameterized equivalent).
+# Self-healing layers: liveness probes restart wedged pods, the
+# controller remediates faults under policy, Argo Rollouts aborts
+# canaries on burn-rate breach (deploy/rollouts/).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aegisops
+  labels: { app.kubernetes.io/part-of: aegis }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: aegis-config, namespace: aegisops }
+data:
+  ORDERS_URL: http://orders:8081
+  PAYMENTS_URL: http://payments:8082
+  INVENTORY_URL: http://inventory:8083
+  CONTROLLER_URL: http://controller:8084
+  GATEWAY_URL: http://gateway:8080
+---
+# --- orders ---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: orders, namespace: aegisops, labels: { app: orders } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: orders } }
+  template:
+    metadata: { labels: { app: orders } }
+    spec:
+      containers:
+        - name: orders
+          image: aegisops/orders:1.0.0
+          ports: [{ containerPort: 8081 }]
+          env: [{ name: PORT, value: "8081" }]
+          readinessProbe: { httpGet: { path: /ready, port: 8081 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8081 }, periodSeconds: 10, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: orders, namespace: aegisops, labels: { app: orders } }
+spec:
+  selector: { app: orders }
+  ports: [{ port: 8081, targetPort: 8081 }]
+---
+# --- payments ---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: payments, namespace: aegisops, labels: { app: payments } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: payments } }
+  template:
+    metadata: { labels: { app: payments } }
+    spec:
+      containers:
+        - name: payments
+          image: aegisops/payments:1.0.0
+          ports: [{ containerPort: 8082 }]
+          env: [{ name: PORT, value: "8082" }]
+          readinessProbe: { httpGet: { path: /ready, port: 8082 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8082 }, periodSeconds: 10, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: payments, namespace: aegisops, labels: { app: payments } }
+spec:
+  selector: { app: payments }
+  ports: [{ port: 8082, targetPort: 8082 }]
+---
+# --- inventory ---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: inventory, namespace: aegisops, labels: { app: inventory } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: inventory } }
+  template:
+    metadata: { labels: { app: inventory } }
+    spec:
+      containers:
+        - name: inventory
+          image: aegisops/inventory:1.0.0
+          ports: [{ containerPort: 8083 }]
+          env: [{ name: PORT, value: "8083" }]
+          readinessProbe: { httpGet: { path: /ready, port: 8083 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8083 }, periodSeconds: 10, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: inventory, namespace: aegisops, labels: { app: inventory } }
+spec:
+  selector: { app: inventory }
+  ports: [{ port: 8083, targetPort: 8083 }]
+---
+# --- gateway ---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: gateway, namespace: aegisops, labels: { app: gateway } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata: { labels: { app: gateway } }
+    spec:
+      containers:
+        - name: gateway
+          image: aegisops/gateway:1.0.0
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: PORT, value: "8080" }
+            - { name: SLO_POLL_MS, value: "1000" }
+          envFrom: [{ configMapRef: { name: aegis-config } }]
+          readinessProbe: { httpGet: { path: /metrics, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /metrics, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway, namespace: aegisops, labels: { app: gateway } }
+spec:
+  type: LoadBalancer
+  selector: { app: gateway }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: gateway, namespace: aegisops }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
+---
+# --- controller (single replica: one remediation brain, leader by design) ---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: controller, namespace: aegisops, labels: { app: controller } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: controller } }
+  template:
+    metadata: { labels: { app: controller } }
+    spec:
+      containers:
+        - name: controller
+          image: aegisops/controller:1.0.0
+          ports: [{ containerPort: 8084 }]
+          env:
+            - { name: PORT, value: "8084" }
+            - { name: POLL_MS, value: "1000" }
+            - { name: REMEDIATE_DELAY_MS, value: "3000" }
+          envFrom: [{ configMapRef: { name: aegis-config } }]
+          readinessProbe: { httpGet: { path: /health, port: 8084 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8084 }, periodSeconds: 10, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: controller, namespace: aegisops, labels: { app: controller } }
+spec:
+  selector: { app: controller }
+  ports: [{ port: 8084, targetPort: 8084 }]
+---
+# PodDisruptionBudgets: voluntary disruptions (node drains, rollouts)
+# must not take a service below 1 replica.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: payments, namespace: aegisops }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: payments } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: gateway, namespace: aegisops }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: gateway } }

@@ -1,0 +1,45 @@
+# Multi-window, multi-burn-rate alerts (Google SRE workbook pattern).
+# Alertmanager routes these; the controller also acts on its own
+# health/chaos signals so remediation does not wait on paging.
+groups:
+  - name: aegis-slo-alerts
+    rules:
+      - alert: AegisFastBurn
+        expr: |
+          aegis:burn_rate:1h > 14.4
+          and aegis:burn_rate:5m > 14.4
+          and aegis:http_requests:rate5m > 0.05
+        for: 1m
+        labels: { severity: page, slo: availability }
+        annotations:
+          summary: "{{ $labels.service }} burning error budget at {{ $value }}x (fast burn)"
+          runbook: "docs/runbooks-live.md#fast-burn"
+      - alert: AegisSlowBurn
+        expr: |
+          aegis:burn_rate:6h > 6
+          and aegis:burn_rate:30m > 6
+          and aegis:http_requests:rate5m > 0.05
+        for: 5m
+        labels: { severity: ticket, slo: availability }
+        annotations:
+          summary: "{{ $labels.service }} burning error budget at {{ $value }}x (slow burn)"
+          runbook: "docs/runbooks-live.md#slow-burn"
+      - alert: AegisServiceDown
+        expr: up{job="aegis-services"} == 0
+        for: 30s
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.service }} is down (scrape failing)"
+          runbook: "docs/runbooks-live.md#service-down"
+      - alert: AegisChaosActive
+        expr: aegis_chaos_error_rate > 0.2 or aegis_chaos_latency_ms >= 1000
+        for: 30s
+        labels: { severity: ticket }
+        annotations:
+          summary: "Harmful chaos active on {{ $labels.service }} (drill or fault)"
+      - alert: AegisOpenIncidents
+        expr: aegis_open_incidents > 0
+        for: 2m
+        labels: { severity: ticket }
+        annotations:
+          summary: "Controller has {{ $value }} open remediation incident(s)"

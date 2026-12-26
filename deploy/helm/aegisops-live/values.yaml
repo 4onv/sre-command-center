@@ -1,0 +1,32 @@
+# Aegis live chart values.
+image:
+  repositoryPrefix: aegisops
+  tag: "1.0.0"          # pinned, never latest
+  pullPolicy: IfNotPresent
+
+services:
+  orders:    { port: 8081, replicas: 2 }
+  payments:  { port: 8082, replicas: 2 }
+  inventory: { port: 8083, replicas: 2 }
+  gateway:   { port: 8080, replicas: 2, serviceType: LoadBalancer }
+  controller: { port: 8084, replicas: 1 }   # single remediation brain
+
+slo:
+  target: "0.999"
+  pollMs: "1000"
+
+controller:
+  pollMs: "1000"
+  remediateDelayMs: "3000"
+  maxConcurrentRemediations: "1"
+  freezeWindows: ""        # e.g. "22:00-06:00"
+
+gatewayHpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCpuUtilization: 70
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }

@@ -1,0 +1,32 @@
+# Alertmanager: page vs ticket routing. Receivers are local webhooks
+# by default (controller /audit is the system of record in the demo);
+# point page/ticket at PagerDuty/Slack/email in production.
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: ticket
+  group_by: ["alertname", "service"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+  routes:
+    - matchers: ['severity="page"']
+      receiver: page
+      repeat_interval: 15m
+
+receivers:
+  - name: page
+    webhook_configs:
+      - url: "http://controller:8084/audit"
+        send_resolved: true
+  - name: ticket
+    webhook_configs:
+      - url: "http://controller:8084/audit"
+        send_resolved: true
+
+inhibit_rules:
+  # A down service already pages; don't also ticket its burn alerts.
+  - source_matchers: ['alertname="AegisServiceDown"']
+    target_matchers: ['alertname=~"Aegis(Fast|Slow)Burn"']
+    equal: ["service"]

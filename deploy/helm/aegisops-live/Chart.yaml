@@ -1,0 +1,12 @@
+apiVersion: v2
+name: aegisops-live
+description: Aegis — SLO-driven self-healing platform (gateway, orders, payments, inventory, remediation controller)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/Subhasis0007/sre-command-center
+maintainers:
+  - name: Subhasis Nanda
+    url: https://github.com/Subhasis0007
+keywords: [sre, slo, self-healing, chaos, prometheus, argo-rollouts]

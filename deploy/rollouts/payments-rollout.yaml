@@ -1,0 +1,96 @@
+# Argo Rollouts canary for payments with automated SLO analysis.
+# Requires Argo Rollouts controller + Prometheus in cluster.
+# The AnalysisTemplate queries the same burn-rate recording rules
+# that page humans; if the canary burns budget, Rollouts aborts and
+# rolls back automatically — no human in the loop, full audit trail
+# in the Rollout status + controller incidents.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: payments
+  namespace: aegisops
+  labels: { app: payments }
+spec:
+  replicas: 4
+  selector: { matchLabels: { app: payments } }
+  template:
+    metadata: { labels: { app: payments } }
+    spec:
+      containers:
+        - name: payments
+          image: aegisops/payments:1.0.0
+          ports: [{ containerPort: 8082 }]
+          env: [{ name: PORT, value: "8082" }]
+          readinessProbe: { httpGet: { path: /ready, port: 8082 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 8082 }, periodSeconds: 10, failureThreshold: 3 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext: { runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
+  strategy:
+    canary:
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: 10
+        - pause: { duration: 2m }
+        - analysis:
+            templates:
+              - templateName: aegis-burn-rate
+            args:
+              - name: service
+                value: payments
+        - setWeight: 25
+        - pause: { duration: 2m }
+        - analysis:
+            templates:
+              - templateName: aegis-burn-rate
+            args:
+              - name: service
+                value: payments
+        - setWeight: 50
+        - pause: { duration: 5m }
+        - analysis:
+            templates:
+              - templateName: aegis-burn-rate
+            args:
+              - name: service
+                value: payments
+        - setWeight: 100
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: aegis-burn-rate
+  namespace: aegisops
+spec:
+  args:
+    - name: service
+    - name: prometheus-url
+      value: http://prometheus.monitoring.svc.cluster.local:9090
+  metrics:
+    # Fast-burn guard: fail the analysis (abort + rollback) if the
+    # 5m burn rate exceeds the page threshold during canary.
+    - name: burn-rate-5m
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: result[0] < 14.4
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            aegis:burn_rate:5m{service="{{args.service}}"}
+    # Error-ratio guard with a traffic floor so low-traffic noise
+    # cannot abort a healthy canary.
+    - name: error-ratio-5m
+      interval: 30s
+      count: 4
+      failureLimit: 1
+      successCondition: result[0] < 0.05
+      provider:
+        prometheus:
+          address: "{{args.prometheus-url}}"
+          query: |
+            aegis:error_ratio:rate5m{service="{{args.service}}"}
+            and aegis:http_requests:rate5m{service="{{args.service}}"} > 0.05

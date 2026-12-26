@@ -1,0 +1,149 @@
+# Aegis — SLO-driven self-healing platform, local stack.
+#   docker compose up --build
+#   Dashboard:  http://localhost:8080/dashboard
+#   Grafana:    http://localhost:3000  (admin / admin)
+#   Prometheus: http://localhost:9090   Alertmanager: http://localhost:9093
+# Load:       docker compose --profile load run --rm loadgen
+# Chaos:      curl -X POST localhost:8080/chaos/payments -d '{"errorRate":1}'
+name: aegisops
+
+x-service: &service
+  build:
+    context: .
+    dockerfile: services/Dockerfile
+  restart: unless-stopped
+  networks: [aegis]
+
+services:
+  orders:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args: { SERVICE: orders }
+    image: aegisops/orders:1.0.0
+    container_name: aegisops-orders
+    environment: { PORT: "8081" }
+    ports: ["8081:8081"]
+
+  payments:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args: { SERVICE: payments }
+    image: aegisops/payments:1.0.0
+    container_name: aegisops-payments
+    environment: { PORT: "8082" }
+    ports: ["8082:8082"]
+
+  inventory:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args: { SERVICE: inventory }
+    image: aegisops/inventory:1.0.0
+    container_name: aegisops-inventory
+    environment: { PORT: "8083" }
+    ports: ["8083:8083"]
+
+  gateway:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args: { SERVICE: gateway }
+    image: aegisops/gateway:1.0.0
+    container_name: aegisops-gateway
+    environment:
+      PORT: "8080"
+      ORDERS_URL: http://orders:8081
+      PAYMENTS_URL: http://payments:8082
+      INVENTORY_URL: http://inventory:8083
+      CONTROLLER_URL: http://controller:8084
+      SLO_POLL_MS: "1000"
+    ports: ["8080:8080"]
+    depends_on: [orders, payments, inventory, controller]
+
+  controller:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+      args: { SERVICE: controller }
+    image: aegisops/controller:1.0.0
+    container_name: aegisops-controller
+    environment:
+      PORT: "8084"
+      ORDERS_URL: http://orders:8081
+      PAYMENTS_URL: http://payments:8082
+      INVENTORY_URL: http://inventory:8083
+      GATEWAY_URL: http://gateway:8080
+      POLL_MS: "1000"
+      REMEDIATE_DELAY_MS: "3000"
+      DOCKER_SOCKET: /var/run/docker.sock
+      AUDIT_LOG: /tmp/aegis-audit.jsonl
+    ports: ["8084:8084"]
+    # Docker socket lets the controller restart containers for real.
+    # Local/demo only: socket access is root-equivalent on the host.
+    # In Kubernetes this is replaced by liveness probes + RBAC-scoped
+    # API access (see deploy/k8s-live, deploy/rollouts).
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on: [orders, payments, inventory]
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    container_name: aegisops-prometheus
+    restart: unless-stopped
+    networks: [aegis]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/recording-rules.yml:/etc/prometheus/recording-rules.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [gateway, orders, payments, inventory, controller]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    container_name: aegisops-alertmanager
+    restart: unless-stopped
+    networks: [aegis]
+    volumes:
+      - ./observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["9093:9093"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: aegisops-grafana
+    restart: unless-stopped
+    networks: [aegis]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  loadgen:
+    image: node:20-alpine
+    profiles: ["load"]
+    networks: [aegis]
+    working_dir: /app
+    volumes:
+      - ./tools:/app/tools:ro
+    environment:
+      GATEWAY_URL: http://gateway:8080
+    command: ["node", "tools/loadgen.mjs", "--rps", "20", "--seconds", "30"]
+    depends_on: [gateway]
+
+networks:
+  aegis:
+    driver: bridge
