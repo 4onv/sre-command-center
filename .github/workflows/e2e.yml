@@ -157,8 +157,16 @@ jobs:
       - name: Deploy Helm chart
         run: |
           kubectl create namespace aegisops
+          # Single replica per service in kind: chaos state is per-pod,
+          # so with 2 payments pods the fault lands on one pod while
+          # traffic/metrics hit the other and assertions flake.
           helm install aegis deploy/helm/aegisops-live -n aegisops \
-            --set image.pullPolicy=Never
+            --set image.pullPolicy=Never \
+            --set services.orders.replicas=1 \
+            --set services.payments.replicas=1 \
+            --set services.inventory.replicas=1 \
+            --set services.gateway.replicas=1 \
+            --set gatewayHpa.enabled=false
           kubectl -n aegisops rollout status deploy/gateway --timeout=180s
           kubectl -n aegisops rollout status deploy/payments --timeout=180s
           kubectl -n aegisops rollout status deploy/controller --timeout=180s
@@ -182,13 +190,22 @@ jobs:
               -d '{"amount":100}' >/dev/null || true
           done
           # Alert must fire, controller must resolve, payments must serve.
-          for i in $(seq 1 30); do
+          recovered=0
+          for i in $(seq 1 45); do
             if curl -fs localhost:18080/alerts | grep -q '"service":"payments"' && \
                curl -fs localhost:18080/incidents | grep -q '"state":"resolved"'; then
-              echo "alert + auto-recovery verified in kind"; break
+              echo "alert + auto-recovery verified in kind"; recovered=1; break
             fi
             sleep 2
           done
+          if [ "$recovered" != "1" ]; then
+            echo "FAIL: alert/auto-recovery not verified in kind"
+            curl -s localhost:18080/status; echo
+            curl -s localhost:18080/alerts; echo
+            curl -s localhost:18080/incidents; echo
+            kubectl -n aegisops get pods,events --sort-by=.lastTimestamp | tail -30
+            exit 1
+          fi
           curl -fs -X POST localhost:18080/api/payments -H 'content-type: application/json' \
             -d '{"amount":100}'
           echo "kind e2e passed"
