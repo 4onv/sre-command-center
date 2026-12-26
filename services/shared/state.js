@@ -33,6 +33,18 @@ class MemoryState {
     return cur;
   }
   async del(key) { return this.map.delete(key); }
+  /** Compare-and-set: set only if current value matches expected
+   * (leader lease renewal). Compare-and-del: release own lease. */
+  async compareAndSet(key, expected, value, ttlMs) {
+    const cur = await this.get(key);
+    if (cur !== String(expected)) return false;
+    return this.set(key, value, { ttlMs });
+  }
+  async compareAndDel(key, expected) {
+    const cur = await this.get(key);
+    if (cur !== String(expected)) return false;
+    return this.del(key);
+  }
   async healthy() { return true; }
 }
 
@@ -116,6 +128,22 @@ class RedisState {
     }, () => this.fallback.incr(key, ttlMs));
   }
   del(key) { return this._op(async () => (await this._cmd(["DEL", key])) > 0, () => this.fallback.del(key)); }
+  compareAndSet(key, expected, value, ttlMs) {
+    // Lua CAS: atomic check-and-extend, the only safe lease renewal.
+    const script = "if redis.call('GET',KEYS[1])==ARGV[1] then " +
+      "redis.call('SET',KEYS[1],ARGV[2],'PX',ARGV[3]); return 1 else return 0 end";
+    return this._op(async () =>
+      (await this._cmd(["EVAL", script, "1", key, String(expected),
+        String(value), String(ttlMs || 15000)])) === 1,
+      () => this.fallback.compareAndSet(key, expected, value, ttlMs));
+  }
+  compareAndDel(key, expected) {
+    const script = "if redis.call('GET',KEYS[1])==ARGV[1] then " +
+      "return redis.call('DEL',KEYS[1]) else return 0 end";
+    return this._op(async () =>
+      (await this._cmd(["EVAL", script, "1", key, String(expected)])) === 1,
+      () => this.fallback.compareAndDel(key, expected));
+  }
   async healthy() {
     try { return (await this._cmd(["PING"])) === "PONG"; } catch { return false; }
   }

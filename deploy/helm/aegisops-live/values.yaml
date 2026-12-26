@@ -8,28 +8,28 @@ services:
   orders:    { port: 8081, replicas: 2 }
   payments:  { port: 8082, replicas: 2 }
   inventory: { port: 8083, replicas: 2 }
-  # Gateway holds in-memory SLO/alert state and controller holds
-  # incident state: both stay single-replica until that state moves
-  # to a shared store (see docs/aegis-architecture.md). Scaling them
-  # today would split alerts/incidents across pods.
-  gateway:   { port: 8080, replicas: 1, serviceType: LoadBalancer }
-  controller: { port: 8084, replicas: 1 }   # single remediation brain
+  # Multi-replica safe: SLO snapshots + rate limits are shared via
+  # Redis, and controllers elect a single remediation leader
+  # (Redis lease + fencing). Requires redis.enabled=true; without
+  # Redis each pod is process-local and these MUST stay at 1.
+  gateway:   { port: 8080, replicas: 2, serviceType: LoadBalancer }
+  controller: { port: 8084, replicas: 2 }   # 1 leader + 1 hot follower
 
 slo:
   target: "0.999"
   pollMs: "1000"
 
 controller:
+  leaderLeaseMs: "15000"
   pollMs: "1000"
   remediateDelayMs: "3000"
   maxConcurrentRemediations: "1"
   freezeWindows: ""        # e.g. "22:00-06:00"
 
 gatewayHpa:
-  # Disabled while gateway SLO/alert state is in-memory (see above);
-  # enable after moving state to a shared store.
-  enabled: false
-  minReplicas: 1
+  # Safe now: SLO snapshot + rate-limit state live in Redis.
+  enabled: true
+  minReplicas: 2
   maxReplicas: 10
   targetCpuUtilization: 70
 
@@ -43,6 +43,13 @@ resources:
 auth:
   adminToken: "aegis-dev-token-change-me"
   existingSecret: ""
+  # OIDC (optional): set issuer/audience/jwksUrl for SSO JWT auth;
+  # static token remains as break-glass. HS256 secret via Secret only.
+  oidc:
+    issuer: ""
+    audience: ""
+    jwksUrl: ""
+    requiredScope: ""
 
 # Shared state. Enable for multi-replica gateway/controller.
 redis:

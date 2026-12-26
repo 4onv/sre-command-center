@@ -111,6 +111,10 @@ async function main() {
   const unauth = await j("/chaos/payments", { method: "POST",
     headers: { "content-type": "application/json" }, body: '{"errorRate":1}' });
   assert(unauth.status === 401, "unauthenticated chaos rejected 401");
+  const traced = await fetch(GW + "/api/inventory/SKU-100", { headers:
+    { traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01" } });
+  assert(traced.headers.get("x-trace-id") === "a".repeat(32),
+    "W3C traceparent propagated through gateway");
   const live = await j("/live"); const ready = await j("/ready");
   assert(live.status === 200 && ready.status === 200, "gateway /live + /ready distinct probes");
   console.log("== 3. chaos: 100% errors into payments ==");

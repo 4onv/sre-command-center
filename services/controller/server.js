@@ -28,10 +28,14 @@ const http = require("node:http");
 const fs = require("node:fs");
 const { sendJson } = require("../shared/service");
 const { evaluatePolicy, parseFreezeWindows } = require("./policy");
-const { log: slog, requestId, tokenOk, authHeaders, RateLimiter,
-        IdempotencyStore, validateConfig, rules, AuditWriter,
+const { log: slog, requestId, authHeaders, IdempotencyStore,
+        validateConfig, rules, AuditWriter,
         gracefulShutdown } = require("../shared/hardening");
 const { createState } = require("../shared/state");
+const { DistributedRateLimiter } = require("../shared/ratelimit");
+const { Authenticator } = require("../shared/auth");
+const { LeaderElector } = require("../shared/leader");
+const { contextFromRequest, childContext, traceHeaders, startSpan } = require("../shared/tracing");
 
 const SERVICES = {
   orders: process.env.ORDERS_URL || "http://localhost:8081",
@@ -55,8 +59,14 @@ validateConfig("controller", [["PORT", PORT, rules.port],
   ["AEGIS_ADMIN_TOKEN", process.env.AEGIS_ADMIN_TOKEN || "", rules.token]]);
 const adminToken = process.env.AEGIS_ADMIN_TOKEN || "";
 if (!adminToken) slog("error", "controller", "AEGIS_ADMIN_TOKEN unset: admin endpoints UNAUTHENTICATED (local dev only)");
-const limiter = new RateLimiter({ capacity: 600, refillPerSec: 100 });
 const stateStore = createState();
+const authenticator = new Authenticator({ adminToken });
+const limiter = new DistributedRateLimiter(stateStore,
+  { scope: "controller", limit: 600, windowMs: 6000 });
+// Leader election: only the lease holder remediates. Followers
+// serve reads and take over within LEADER_LEASE_MS of a crash.
+const elector = new LeaderElector(stateStore, {
+  leaseMs: Number(process.env.LEADER_LEASE_MS || 15000) });
 const idempotency = new IdempotencyStore();
 const auditWriter = new AuditWriter(AUDIT_LOG,
   { maxBytes: Number(process.env.AUDIT_MAX_BYTES || 5 * 1024 * 1024) });
@@ -142,6 +152,18 @@ async function verifyRecovery(name, base, incident) {
 
 async function remediate(name, base, incident, health, decision) {
   const st = state.get(name);
+  // Fencing: re-check leadership at action time, not just tick time.
+  if (!elector.isLeader()) {
+    slog("error", "controller", "remediation aborted: not leader",
+      { service: name, incident: incident.id });
+    return;
+  }
+  const traceCtx = { traceId: require("node:crypto").randomBytes(16).toString("hex"),
+    spanId: require("node:crypto").randomBytes(8).toString("hex"),
+    parentSpanId: null, sampled: true };
+  const span = startSpan("controller", `remediate ${name}`, traceCtx,
+    { incident: incident.id, action: decision.action,
+      fencingToken: elector.fencingToken });
   // Idempotency: same incident+action executes once, however many
   // ticks/replicas/replays ask. Cooldown persists in shared state
   // so a controller restart cannot immediately re-act (flap guard).
@@ -164,7 +186,9 @@ async function remediate(name, base, incident, health, decision) {
     log(incident, `policy decision: ${decision.action} — ${decision.reason}`);
     if (decision.action === "reset_fault" || decision.action === "rollback") {
       try {
-        await fetch(`${base}/chaos/reset`, { method: "POST", headers: authHeaders(adminToken), signal: AbortSignal.timeout(2000) });
+        await fetch(`${base}/chaos/reset`, { method: "POST",
+          headers: { ...authHeaders(adminToken), ...traceHeaders(childContext(traceCtx)) },
+          signal: AbortSignal.timeout(2000) });
         log(incident, "fault reset sent (config rollback)");
       } catch { log(incident, "fault reset failed; verification will retry"); }
     }
@@ -179,7 +203,7 @@ async function remediate(name, base, incident, health, decision) {
       st.badSince = null; st.incident = null;
       idempotency.complete(idemKey, "resolved");
     }
-  } finally { st.remediating = false; }
+  } finally { st.remediating = false; span.end(incident.state === "resolved" ? "ok" : "error"); }
 }
 
 function openIncident(name, reason) {
@@ -194,6 +218,7 @@ function openIncident(name, reason) {
 }
 
 async function tick() {
+  if (!elector.isLeader()) return; // follower: reads only, no actions
   for (const [name, base] of Object.entries(SERVICES)) {
     if (!state.has(name)) state.set(name, { badSince: null, incident: null, remediating: false, wasBad: false });
     const st = state.get(name);
@@ -273,11 +298,13 @@ function postmortem(incident) {
   return lines.join("\n") + "\n";
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const p = new URL(req.url, "http://localhost").pathname;
   const rid = requestId(req);
+  const traceCtx = contextFromRequest(req);
   res.setHeader("x-request-id", rid);
-  const rl = limiter.allow(req.socket.remoteAddress || "unknown");
+  for (const [k, v] of Object.entries(traceHeaders(traceCtx))) res.setHeader(k, v);
+  const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
   if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
     return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
   if (p === "/live") return sendJson(res, 200, { status: "ok", service: "controller", requestId: rid });
@@ -288,7 +315,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, {
       status: "ok", service: "controller",
       uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
-      watching: Object.keys(SERVICES),
+      watching: Object.keys(SERVICES), leader: elector.snapshot(),
       openIncidents: incidents.filter((i) => i.state !== "resolved").length,
     });
   }
@@ -303,9 +330,11 @@ const server = http.createServer((req, res) => {
       `# TYPE aegis_incidents_total counter\naegis_incidents_total ${incidents.length}\n` +
       `# HELP aegis_remediation_actions_total Automated actions taken.\n` +
       `# TYPE aegis_remediation_actions_total counter\n` +
-      `aegis_remediation_actions_total ${audit.filter((a) => a.type === "action").length}\n`);
+      `aegis_remediation_actions_total ${audit.filter((a) => a.type === "action").length}\n` +
+      `# HELP aegis_leader 1 when this replica holds the remediation lease.\n` +
+      `# TYPE aegis_leader gauge\naegis_leader ${elector.isLeader() ? 1 : 0}\n`);
   }
-  if (p === "/incidents") { if (!tokenOk(req, adminToken)) return sendJson(res, 401, { error: "unauthorized", requestId: rid }); return sendJson(res, 200, { incidents: incidents.slice(-50) }); }
+  if (p === "/incidents") { if (!(await authenticator.verify(req)).ok) return sendJson(res, 401, { error: "unauthorized", requestId: rid }); return sendJson(res, 200, { incidents: incidents.slice(-50) }); }
   const pm = p.match(/^\/incidents\/([\w-]+)\/postmortem$/);
   if (pm) {
     const incident = incidents.find((i) => i.id === pm[1]);
@@ -313,11 +342,11 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/markdown; charset=utf-8" });
     return res.end(postmortem(incident));
   }
-  if (p === "/audit") { if (!tokenOk(req, adminToken)) return sendJson(res, 401, { error: "unauthorized", requestId: rid }); return sendJson(res, 200, { audit: audit.slice(-200) }); }
+  if (p === "/audit") { if (!(await authenticator.verify(req)).ok) return sendJson(res, 401, { error: "unauthorized", requestId: rid }); return sendJson(res, 200, { audit: audit.slice(-200) }); }
   if (p === "/status") {
-    if (!tokenOk(req, adminToken)) return sendJson(res, 401, { error: "unauthorized", requestId: rid });
+    if (!(await authenticator.verify(req)).ok) return sendJson(res, 401, { error: "unauthorized", requestId: rid });
     return sendJson(res, 200, {
-      policy: POLICY_CONFIG,
+      policy: POLICY_CONFIG, leader: elector.snapshot(),
       services: Object.fromEntries([...state.entries()].map(([n, s]) => [n, {
         badSince: s.badSince, remediating: s.remediating,
         incident: s.incident ? s.incident.id : null,
@@ -328,11 +357,13 @@ const server = http.createServer((req, res) => {
 });
 
 const drain = gracefulShutdown(server, { service: "controller",
-  onShutdown: () => { draining = true; } });
+  onShutdown: async () => { draining = true; await elector.stop(); } });
 if (require.main === module) {
   server.listen(PORT, () => slog("info", "controller", "listening",
     { port: PORT, watching: Object.keys(SERVICES), auth: Boolean(adminToken),
       stateBackend: stateStore.kind }));
+  elector.start().then(() => slog("info", "controller", "leader election started",
+    elector.snapshot()));
   setInterval(tick, POLL_MS);
 }
-module.exports = { server, incidents, audit, tick, stateStore, shutdown: drain.shutdown };
+module.exports = { server, incidents, audit, tick, stateStore, elector, shutdown: drain.shutdown };

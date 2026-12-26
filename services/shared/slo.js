@@ -43,6 +43,18 @@ class SloEngine {
     this.alerts = [];           // history: {service,state,ts,errorRatio,burnRate,...}
     this.firing = new Map();    // name -> alert object (active)
     this.timer = null;
+    // Snapshot sharing: every gateway replica polls the same service
+    // counters, then publishes its computed report to shared state;
+    // readers serve the freshest published snapshot so ALL replicas
+    // answer /slo and /alerts identically (no split-brain burn rate
+    // depending on which pod the LB picked). Last-writer-wins with
+    // a timestamp freshness check on read.
+    this.state = opts.state || null;
+    this.instanceId = opts.instanceId ||
+      `${require("node:os").hostname()}-${process.pid}`;
+    this.snapshotKey = opts.snapshotKey || "aegis:slo:snapshot";
+    this.snapshotMaxAgeMs = opts.snapshotMaxAgeMs ??
+      Math.max(15000, this.pollMs * 5);
     for (const name of Object.keys(services)) this.snapshots.set(name, []);
   }
 
@@ -62,6 +74,40 @@ class SloEngine {
       while (arr.length > 2 && arr[0].ts < cutoff) arr.shift();
       this.evaluate(name);
     }
+    await this.publishSnapshot();
+  }
+
+  async publishSnapshot() {
+    if (!this.state) return false;
+    const payload = JSON.stringify({
+      ts: Date.now(), instanceId: this.instanceId,
+      report: this.report(), alerts: this.alertReport(),
+    });
+    return this.state.set(this.snapshotKey, payload,
+      { ttlMs: this.snapshotMaxAgeMs * 2 });
+  }
+  async sharedSnapshot() {
+    if (!this.state) return null;
+    try {
+      const raw = await this.state.get(this.snapshotKey);
+      if (!raw) return null;
+      const snap = JSON.parse(raw);
+      if (Date.now() - snap.ts > this.snapshotMaxAgeMs) return null;
+      return snap;
+    } catch { return null; }
+  }
+  /** Report every replica agrees on: freshest shared snapshot when
+   * available, else this process's own computation. */
+  async reportShared() {
+    const snap = await this.sharedSnapshot();
+    if (snap) return { ...snap.report, source: "shared",
+                        instanceId: snap.instanceId, snapshotAgeMs: Date.now() - snap.ts };
+    return { ...this.report(), source: "local", instanceId: this.instanceId };
+  }
+  async alertReportShared() {
+    const snap = await this.sharedSnapshot();
+    if (snap) return { ...snap.alerts, source: "shared", instanceId: snap.instanceId };
+    return { ...this.alertReport(), source: "local", instanceId: this.instanceId };
   }
 
   /** Windowed stats for one service from counter deltas. */

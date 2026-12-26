@@ -16,9 +16,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { sendJson, readBody } = require("../shared/service");
 const { SloEngine } = require("../shared/slo");
-const { log, requestId, tokenOk, authHeaders, RateLimiter,
-        CircuitBreaker, validateConfig, rules, gracefulShutdown } = require("../shared/hardening");
+const { log, requestId, CircuitBreaker, validateConfig, rules,
+        gracefulShutdown } = require("../shared/hardening");
 const { createState } = require("../shared/state");
+const { DistributedRateLimiter } = require("../shared/ratelimit");
+const { Authenticator, downstreamAuthHeaders } = require("../shared/auth");
+const { contextFromRequest, childContext, traceHeaders, startSpan } = require("../shared/tracing");
 
 const SERVICES = {
   orders: process.env.ORDERS_URL || "http://localhost:8081",
@@ -35,17 +38,20 @@ validateConfig("gateway", [["PORT", PORT, rules.port],
   ["AEGIS_ADMIN_TOKEN", process.env.AEGIS_ADMIN_TOKEN || "", rules.token]]);
 const adminToken = process.env.AEGIS_ADMIN_TOKEN || "";
 if (!adminToken) log("error", "gateway", "AEGIS_ADMIN_TOKEN unset: chaos endpoints UNAUTHENTICATED (local dev only)");
-const limiter = new RateLimiter({ capacity: Number(process.env.RATE_LIMIT_CAPACITY || 1200),
-  refillPerSec: Number(process.env.RATE_LIMIT_REFILL_PER_SEC || 200) });
+const state = createState();
+const authenticator = new Authenticator({ adminToken });
+const rlCapacity = Number(process.env.RATE_LIMIT_CAPACITY || 1200);
+const rlRefill = Number(process.env.RATE_LIMIT_REFILL_PER_SEC || 200);
+const limiter = new DistributedRateLimiter(state, { scope: "gateway",
+  limit: rlCapacity, windowMs: Math.max(1000, (rlCapacity / rlRefill) * 1000) });
 const breakers = Object.fromEntries(Object.keys(SERVICES).map((n) => [n,
   new CircuitBreaker({ failureThreshold: Number(process.env.CB_FAILURE_THRESHOLD || 5),
     cooldownMs: Number(process.env.CB_COOLDOWN_MS || 10000) })]));
-const state = createState();
 let draining = false;
 const startedAt = Date.now();
 const counters = new Map();
 
-const slo = new SloEngine(SERVICES);
+const slo = new SloEngine(SERVICES, { state });
 
 function record(route, status) {
   const k = `${route}|${status}`;
@@ -91,12 +97,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const p = url.pathname;
   const rid = requestId(req);
+  const traceCtx = contextFromRequest(req);
+  const span = startSpan("gateway", `${req.method} ${p}`, traceCtx, { requestId: rid });
   res.setHeader("x-request-id", rid);
-  const t0 = Date.now();
-  res.on("finish", () => log("info", "gateway", "request",
-    { requestId: rid, method: req.method, path: p, status: res.statusCode, durationMs: Date.now() - t0 }));
+  for (const [k, v] of Object.entries(traceHeaders(traceCtx))) res.setHeader(k, v);
+  res.on("finish", () => span.end(res.statusCode >= 500 ? "error" : "ok",
+    { method: req.method, path: p, status: res.statusCode }));
   if (req.method === "OPTIONS") return sendJson(res, 204, {});
-  const rl = limiter.allow(req.socket.remoteAddress || "unknown");
+  const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
   if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
     return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
 
@@ -143,15 +151,17 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         gateway: { up: true, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) },
         services: await serviceStatus(),
-        slo: slo.report(),
-        alerts: slo.alertReport(), circuitBreakers: Object.fromEntries(Object.entries(breakers).map(([n,b])=>[n,b.snapshot()])), stateBackend: state.kind,
+        slo: await slo.reportShared(),
+        alerts: await slo.alertReportShared(), circuitBreakers: Object.fromEntries(Object.entries(breakers).map(([n,b])=>[n,b.snapshot()])), stateBackend: state.kind,
       });
     }
-    if (p === "/slo") return sendJson(res, 200, slo.report());
-    if (p === "/alerts") return sendJson(res, 200, slo.alertReport());
+    if (p === "/slo") return sendJson(res, 200, await slo.reportShared());
+    if (p === "/alerts") return sendJson(res, 200, await slo.alertReportShared());
     if (p === "/incidents") {
       try {
-        const { status, json } = await fetchJson(`${CONTROLLER_URL}/incidents`, { headers: authHeaders(adminToken) });
+        const { status, json } = await fetchJson(`${CONTROLLER_URL}/incidents`,
+          { headers: { ...downstreamAuthHeaders(req, adminToken),
+                       ...traceHeaders(childContext(traceCtx)), "x-request-id": rid } });
         return sendJson(res, status, json || { incidents: [] });
       } catch {
         return sendJson(res, 200, { incidents: [], controller: "unreachable" });
@@ -161,8 +171,10 @@ const server = http.createServer(async (req, res) => {
     // Chaos controls: POST /chaos/:service[/reset|/kill]
     const chaosMatch = p.match(/^\/chaos\/(orders|payments|inventory)(\/reset|\/kill)?$/);
     if (chaosMatch && req.method === "POST") {
-      if (!tokenOk(req, adminToken)) {
-        log("error", "gateway", "unauthorized chaos attempt", { requestId: rid, path: p });
+      const auth = await authenticator.verify(req);
+      if (!auth.ok) {
+        log("error", "gateway", "unauthorized chaos attempt",
+          { requestId: rid, path: p, trace_id: traceCtx.traceId, reason: auth.error });
         return sendJson(res, 401, { error: "unauthorized", requestId: rid });
       }
       const [, svc, action] = chaosMatch;
@@ -170,7 +182,9 @@ const server = http.createServer(async (req, res) => {
       try {
         const { status, json } = await fetchJson(`${SERVICES[svc]}/chaos${action || ""}`, {
           method: "POST",
-          headers: { "content-type": "application/json", "x-request-id": rid, ...authHeaders(adminToken) },
+          headers: { "content-type": "application/json", "x-request-id": rid,
+                     ...traceHeaders(childContext(traceCtx)),
+                     ...downstreamAuthHeaders(req, adminToken) },
           body: JSON.stringify(body),
         });
         return sendJson(res, status, json);
@@ -193,7 +207,8 @@ const server = http.createServer(async (req, res) => {
       try {
         const { status, json } = await fetchJson(target + url.search, {
           method: req.method,
-          headers: { "content-type": "application/json", "x-request-id": rid },
+          headers: { "content-type": "application/json", "x-request-id": rid,
+                     ...traceHeaders(childContext(traceCtx)) },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
         // Breaker trips on unreachable/timeout only. A downstream

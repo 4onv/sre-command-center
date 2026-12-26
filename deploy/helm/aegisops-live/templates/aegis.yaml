@@ -67,7 +67,9 @@ metadata:
 spec:
   replicas: {{ $svc.replicas }}
   {{- if eq $name "controller" }}
-  strategy: { type: Recreate }
+  # Rolling update is safe: lease ensures one remediation leader;
+  # old leader releases on SIGTERM, follower takes over instantly.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
   {{- end }}
   selector: { matchLabels: { app: {{ $name }} } }
   template:
@@ -100,7 +102,14 @@ spec:
                   name: {{ $.Values.auth.existingSecret | default "aegis-admin" }}
                   key: admin-token
             {{- end }}
+            {{- if $.Values.auth.oidc.issuer }}
+            - { name: OIDC_ISSUER, value: {{ $.Values.auth.oidc.issuer | quote }} }
+            - { name: OIDC_AUDIENCE, value: {{ $.Values.auth.oidc.audience | quote }} }
+            - { name: OIDC_JWKS_URL, value: {{ $.Values.auth.oidc.jwksUrl | quote }} }
+            - { name: OIDC_REQUIRED_SCOPE, value: {{ $.Values.auth.oidc.requiredScope | quote }} }
+            {{- end }}
             {{- if eq $name "controller" }}
+            - { name: LEADER_LEASE_MS, value: {{ $.Values.controller.leaderLeaseMs | quote }} }
             - { name: POLL_MS, value: {{ $.Values.controller.pollMs | quote }} }
             - { name: REMEDIATE_DELAY_MS, value: {{ $.Values.controller.remediateDelayMs | quote }} }
             - { name: MAX_CONCURRENT_REMEDIATIONS, value: {{ $.Values.controller.maxConcurrentRemediations | quote }} }
@@ -158,6 +167,13 @@ metadata: { name: payments }
 spec:
   minAvailable: 1
   selector: { matchLabels: { app: payments } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: controller }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: controller } }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

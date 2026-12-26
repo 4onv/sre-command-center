@@ -24,6 +24,12 @@ x-service: &service
   environment:
     AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}"
     REDIS_URL: redis://redis:6379
+    # Optional OIDC SSO (JWT) alongside static token; empty = off.
+    OIDC_ISSUER: "${OIDC_ISSUER:-}"
+    OIDC_AUDIENCE: "${OIDC_AUDIENCE:-}"
+    OIDC_JWKS_URL: "${OIDC_JWKS_URL:-}"
+    OIDC_REQUIRED_SCOPE: "${OIDC_REQUIRED_SCOPE:-}"
+    LEADER_LEASE_MS: "${LEADER_LEASE_MS:-15000}"
 
 services:
   orders:

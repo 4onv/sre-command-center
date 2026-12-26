@@ -17,8 +17,12 @@
  * the controller can observe and remediate).
  */
 const http = require("node:http");
-const { log, requestId, tokenOk, RateLimiter, validateConfig, rules,
+const { log, requestId, validateConfig, rules,
         gracefulShutdown } = require("./hardening");
+const { createState } = require("./state");
+const { DistributedRateLimiter } = require("./ratelimit");
+const { Authenticator } = require("./auth");
+const { contextFromRequest, traceHeaders, startSpan } = require("./tracing");
 
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
@@ -50,9 +54,14 @@ function createService({ name, port, routes }) {
     ["AEGIS_ADMIN_TOKEN", process.env.AEGIS_ADMIN_TOKEN || "", rules.token]]);
   const adminToken = process.env.AEGIS_ADMIN_TOKEN || "";
   if (!adminToken) log("error", name, "AEGIS_ADMIN_TOKEN unset: chaos/admin endpoints UNAUTHENTICATED (local dev only)");
-  const limiter = new RateLimiter({
-    capacity: Number(process.env.RATE_LIMIT_CAPACITY || 600),
-    refillPerSec: Number(process.env.RATE_LIMIT_REFILL_PER_SEC || 100) });
+  const state = createState();
+  const authenticator = new Authenticator({ adminToken });
+  // Distributed fixed-window limit: quota shared across replicas
+  // via Redis INCR (memory fallback = per-process when no Redis).
+  const rlCapacity = Number(process.env.RATE_LIMIT_CAPACITY || 600);
+  const rlRefill = Number(process.env.RATE_LIMIT_REFILL_PER_SEC || 100);
+  const limiter = new DistributedRateLimiter(state, { scope: name,
+    limit: rlCapacity, windowMs: Math.max(1000, (rlCapacity / rlRefill) * 1000) });
   let shuttingDown = false;
   const startedAt = Date.now();
   const chaos = { latencyMs: 0, errorRate: 0, until: 0 };
@@ -115,19 +124,23 @@ function createService({ name, port, routes }) {
     const path = url.pathname;
     const t0 = Date.now();
     const rid = requestId(req);
+    const traceCtx = contextFromRequest(req);
+    const span = startSpan(name, `${req.method} ${path}`, traceCtx, { requestId: rid });
     res.setHeader("x-request-id", rid);
-    res.on("finish", () => log("info", name, "request",
-      { requestId: rid, method: req.method, path, status: res.statusCode,
-        durationMs: Date.now() - t0 }));
+    for (const [k, v] of Object.entries(traceHeaders(traceCtx))) res.setHeader(k, v);
+    res.on("finish", () => span.end(res.statusCode >= 500 ? "error" : "ok",
+      { method: req.method, path, status: res.statusCode }));
     if (req.method === "OPTIONS") return sendJson(res, 204, {});
-    const rl = limiter.allow(req.socket.remoteAddress || "unknown");
+    const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
     if (!rl.ok) {
       res.setHeader("retry-after", String(rl.retryAfterSec));
       return sendJson(res, 429, { error: "rate_limited", requestId: rid });
     }
-    const requireAdmin = () => {
-      if (tokenOk(req, adminToken)) return true;
-      log("error", name, "unauthorized admin attempt", { requestId: rid, path });
+    const requireAdmin = async () => {
+      const auth = await authenticator.verify(req);
+      if (auth.ok) return true;
+      log("error", name, "unauthorized admin attempt",
+        { requestId: rid, path, trace_id: traceCtx.traceId, reason: auth.error });
       sendJson(res, 401, { error: "unauthorized", requestId: rid });
       return false;
     };
@@ -151,11 +164,11 @@ function createService({ name, port, routes }) {
       res.writeHead(200, { "content-type": "text/plain; version=0.0.4" });
       return res.end(metricsText());
     }
-    if (path === "/chaos" && req.method === "GET") { if (!requireAdmin()) return;
+    if (path === "/chaos" && req.method === "GET") { if (!(await requireAdmin())) return;
       chaosActive();
       return sendJson(res, 200, { service: name, ...chaos, active: chaosActive() });
     }
-    if (path === "/chaos" && req.method === "POST") { if (!requireAdmin()) return;
+    if (path === "/chaos" && req.method === "POST") { if (!(await requireAdmin())) return;
       const body = await readBody(req);
       chaos.latencyMs = Math.max(0, Math.min(10000, Number(body.latencyMs) || 0));
       chaos.errorRate = Math.max(0, Math.min(1, Number(body.errorRate) || 0));
@@ -163,12 +176,12 @@ function createService({ name, port, routes }) {
       log("info", name, "chaos injected", { latencyMs: chaos.latencyMs, errorRate: chaos.errorRate, requestId: rid });
       return sendJson(res, 200, { service: name, ...chaos, active: chaosActive() });
     }
-    if (path === "/chaos/reset" && req.method === "POST") { if (!requireAdmin()) return;
+    if (path === "/chaos/reset" && req.method === "POST") { if (!(await requireAdmin())) return;
       chaos.latencyMs = 0; chaos.errorRate = 0; chaos.until = 0;
       log("info", name, "chaos reset", { requestId: rid });
       return sendJson(res, 200, { service: name, ...chaos, active: false });
     }
-    if (path === "/chaos/kill" && req.method === "POST") { if (!requireAdmin()) return;
+    if (path === "/chaos/kill" && req.method === "POST") { if (!(await requireAdmin())) return;
       if (process.env.ALLOW_KILL === "0") return sendJson(res, 403, { error: "kill disabled" });
       sendJson(res, 200, { service: name, killing: true });
       log("error", name, "chaos kill: exiting process", { requestId: rid });
@@ -192,7 +205,7 @@ function createService({ name, port, routes }) {
     try {
       const body = req.method === "POST" ? await readBody(req) : {};
       const match = path.match(route.pattern);
-      const { status, json } = await route.handler({ body, params: match.groups || {}, query: url.searchParams });
+      const { status, json } = await route.handler({ body, params: match.groups || {}, query: url.searchParams, traceCtx, requestId: rid });
       record(routeLabel, status, Date.now() - t0);
       return sendJson(res, status, json);
     } catch (err) {

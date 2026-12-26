@@ -83,11 +83,25 @@ Components (all real, zero-dependency Node services):
   1s interval is fine for minute-scale SLOs. Cost: no event-driven
   reaction, O(n) polls. At scale this becomes a k8s operator with
   informers (see §5); the policy engine carries over unchanged.
-- **Single-replica controller** (Recreate strategy): one remediation
-  brain avoids split-brain double actions without leader election.
-  Cost: controller downtime = no automation (alerts still fire;
-  liveness probes still restart). Production: leader-elected
-  replicas with lease, or shard by namespace.
+- **Leader-elected controller** (2 replicas, Redis lease): only the
+  lease holder remediates; heartbeat CAS renewal, monotonic fencing
+  token, graceful release on SIGTERM, takeover within one lease
+  (15s default) after a crash. Followers serve reads. Without Redis
+  election is process-local and replicas MUST stay at 1 (startup
+  logs this loudly). Next step at scale: shard leaders by namespace.
+- **Shared SLO snapshots + distributed rate limiting**: gateway
+  replicas publish computed SLO/alert snapshots to Redis and serve
+  the freshest one, so every replica answers identically; rate
+  limits count via Redis INCR against one shared quota. Fixed
+  window allows a 2x boundary burst — fine for abuse control.
+- **OIDC-ready auth**: static token (break-glass) or JWT — HS256
+  secret or RS256 against issuer JWKS with rotation refetch, alg
+  allowlist, exp/iss/aud/scope validation. Set OIDC_* env to turn
+  on real SSO (Entra ID/Google) with no code change.
+- **Trace context**: W3C traceparent propagated gateway -> services
+  -> controller remediation; structured span logs carry
+  trace_id/span_id for log correlation (OTLP exporter is a sink
+  swap, propagation already correct).
 - **Docker socket in Compose**: enables real container restart
   locally. It is root-equivalent — demo-only, documented in the
   compose file. In k8s this is replaced by probes + RBAC-scoped API.
@@ -108,7 +122,7 @@ Components (all real, zero-dependency Node services):
 | Bad deploy (error spike) | Fast-burn alert; canary analysis | Rollouts abort; controller rollback if budget critical | Errors during detection window burn budget |
 | Process crash / kill | `up==0`, health poll | Restart policy / liveness; controller verifies; transient incident audited | CrashLoop if root cause persists → flap damping pages human |
 | Latency fault (slow dep) | Chaos gauge; duration metrics; burn via timeouts | Reset fault; HPA scales gateway | p95 SLO not yet alerted separately — add latency burn |
-| Controller down | `aegis_up{controller}` absent; open-incident alert stale | Liveness restarts it; alerts still page humans | No automation until back; single replica |
+| Controller leader down | `aegis_leader` gauge flips on follower | Follower takes lease within 15s; alerts still page humans | Brief automation pause during takeover; follower incident history is empty (state not yet replicated) |
 | Prometheus down | Scrape gaps; gateway SLO engine still computes locally | Alertmanager dead-man's switch (add Watchdog alert) | Burn alerts blind; controller health path still works |
 | Alert storm (fleet-wide fault) | Many firing alerts | Inhibition rules; blast-radius cap stops automation cascade | Human must declare incident; automation intentionally stands down |
 | Clock skew / freeze misconfig | Policy reason in audit log | Freeze never blocks down-service restart | Wrong freeze window defers resets — audit makes it visible |
