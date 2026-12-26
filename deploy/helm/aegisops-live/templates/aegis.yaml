@@ -12,6 +12,12 @@ data:
   {{- if .Values.redis.enabled }}
   REDIS_URL: redis://redis:6379
   {{- end }}
+  {{- if .Values.otel.endpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}
+  {{- end }}
+  {{- if .Values.otel.headers }}
+  OTEL_EXPORTER_OTLP_HEADERS: {{ .Values.otel.headers | quote }}
+  {{- end }}
 {{- if and (not .Values.auth.existingSecret) .Values.auth.adminToken }}
 ---
 apiVersion: v1

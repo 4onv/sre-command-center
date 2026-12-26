@@ -1,26 +1,31 @@
 "use strict";
-/** Distributed fixed-window rate limiter backed by shared state
- * (Redis INCR + PEXPIRE). Every gateway/service replica counts
- * against the SAME quota, unlike the per-process token bucket.
- * Without Redis the state adapter degrades to memory, which is
- * still correct for a single replica. Fixed window can allow a
- * 2x burst across a window boundary — acceptable for abuse
- * control; use a sliding window / GCRA if exactness matters. */
+/** Distributed sliding-window rate limiter backed by shared state
+ * (Redis sorted set, Lua admission: prune + count + record in one
+ * atomic step). Every replica counts against the SAME quota, and
+ * the window truly slides — no fixed-window 2x burst across a
+ * boundary. Without Redis the adapter degrades to memory, still
+ * correct for a single replica. Member ids are unique per request
+ * so concurrent admissions never collapse into one entry. */
+const crypto = require("node:crypto");
+
 class DistributedRateLimiter {
   constructor(state, { scope = "global", limit = 1200, windowMs = 6000 } = {}) {
     this.state = state; this.scope = scope;
     this.limit = limit; this.windowMs = windowMs;
   }
   async allow(key, now = Date.now()) {
-    const window = Math.floor(now / this.windowMs);
-    const redisKey = `aegis:rl:${this.scope}:${key}:${window}`;
-    const count = await this.state.incr(redisKey, this.windowMs);
-    if (count > this.limit) {
+    const redisKey = `aegis:rl:${this.scope}:${key}`;
+    const member = `${now}-${crypto.randomUUID()}`;
+    const { ok, count, oldest } = await this.state.slidingWindowAllow(
+      redisKey, now, this.windowMs, this.limit, member);
+    if (!ok) {
+      // Retry when the oldest in-window request ages out.
       const retryAfterSec = Math.max(1,
-        Math.ceil(((window + 1) * this.windowMs - now) / 1000));
+        Math.ceil(((oldest ?? now) + this.windowMs - now) / 1000));
       return { ok: false, count, limit: this.limit, retryAfterSec };
     }
-    return { ok: true, count, limit: this.limit, remaining: this.limit - count };
+    return { ok: true, count, limit: this.limit,
+             remaining: Math.max(0, this.limit - count) };
   }
 }
 module.exports = { DistributedRateLimiter };

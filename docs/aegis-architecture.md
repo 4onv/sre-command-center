@@ -86,29 +86,37 @@ Components (all real, zero-dependency Node services):
 - **Leader-elected controller** (2 replicas, Redis lease): only the
   lease holder remediates; heartbeat CAS renewal, monotonic fencing
   token, graceful release on SIGTERM, takeover within one lease
-  (15s default) after a crash. Followers serve reads. Without Redis
-  election is process-local and replicas MUST stay at 1 (startup
-  logs this loudly). Next step at scale: shard leaders by namespace.
-- **Shared SLO snapshots + distributed rate limiting**: gateway
+  (15s default) after a crash. Fencing is ENFORCED downstream:
+  mutating chaos calls carry `x-aegis-fencing-token`, services keep
+  a shared high-water mark and reject stale ex-leader actions with
+  409 without executing them. Followers serve reads from the
+  Redis-backed incident/audit store (same history as the leader,
+  survives takeover; new leader hydrates audit for flap damping).
+  Without Redis election is process-local and replicas MUST stay
+  at 1 (startup logs this loudly). Managed Redis: `rediss://` TLS
+  (+ optional mTLS via REDIS_TLS_*). Next: shard leaders by namespace.
+- **Shared SLO snapshots + sliding-window rate limiting**: gateway
   replicas publish computed SLO/alert snapshots to Redis and serve
   the freshest one, so every replica answers identically; rate
-  limits count via Redis INCR against one shared quota. Fixed
-  window allows a 2x boundary burst — fine for abuse control.
+  limits are a Redis sorted-set sliding log (Lua prune+count+admit,
+  atomic across replicas) — no fixed-window boundary burst.
 - **OIDC-ready auth**: static token (break-glass) or JWT — HS256
   secret or RS256 against issuer JWKS with rotation refetch, alg
   allowlist, exp/iss/aud/scope validation. Set OIDC_* env to turn
   on real SSO (Entra ID/Google) with no code change.
-- **Trace context**: W3C traceparent propagated gateway -> services
-  -> controller remediation; structured span logs carry
-  trace_id/span_id for log correlation (OTLP exporter is a sink
-  swap, propagation already correct).
+- **Tracing + OTLP export**: W3C traceparent propagated gateway ->
+  services -> controller remediation; spans export via OTLP/HTTP
+  JSON when OTEL_EXPORTER_OTLP_ENDPOINT is set (batched, bounded
+  drop-oldest queue, failure drops batch — telemetry never blocks
+  the request path) and always log with trace_id/span_id.
 - **Docker socket in Compose**: enables real container restart
   locally. It is root-equivalent — demo-only, documented in the
   compose file. In k8s this is replaced by probes + RBAC-scoped API.
-- **In-memory state** (orders/payments/stock, incidents, audit):
-  keeps the demo honest and runnable anywhere. Production: Postgres
-  for business data, audit to append-only storage (S3/Object Lock),
-  incidents to the paging system of record.
+- **State**: incidents/audit/SLO/rate-limits/leader+fencing live in
+  Redis (retention-capped); orders/payments/stock remain in-memory
+  demo data. Production: Postgres for business data, audit stream
+  shipped to append-only storage (S3/Object Lock), incidents synced
+  to the paging system of record.
 - **Chaos endpoints in the service** vs external fault injection
   (Litmus/Chaos Mesh): in-process chaos is deterministic and testable
   in CI without cluster privileges. Production drills should also run
@@ -122,7 +130,7 @@ Components (all real, zero-dependency Node services):
 | Bad deploy (error spike) | Fast-burn alert; canary analysis | Rollouts abort; controller rollback if budget critical | Errors during detection window burn budget |
 | Process crash / kill | `up==0`, health poll | Restart policy / liveness; controller verifies; transient incident audited | CrashLoop if root cause persists → flap damping pages human |
 | Latency fault (slow dep) | Chaos gauge; duration metrics; burn via timeouts | Reset fault; HPA scales gateway | p95 SLO not yet alerted separately — add latency burn |
-| Controller leader down | `aegis_leader` gauge flips on follower | Follower takes lease within 15s; alerts still page humans | Brief automation pause during takeover; follower incident history is empty (state not yet replicated) |
+| Controller leader down | `aegis_leader` gauge flips on follower | Follower takes lease within 15s; alerts still page humans | Brief automation pause during takeover; incident/audit history is Redis-backed so follower reads stay trustworthy |
 | Prometheus down | Scrape gaps; gateway SLO engine still computes locally | Alertmanager dead-man's switch (add Watchdog alert) | Burn alerts blind; controller health path still works |
 | Alert storm (fleet-wide fault) | Many firing alerts | Inhibition rules; blast-radius cap stops automation cascade | Human must declare incident; automation intentionally stands down |
 | Clock skew / freeze misconfig | Policy reason in audit log | Freeze never blocks down-service restart | Wrong freeze window defers resets — audit makes it visible |
@@ -147,8 +155,9 @@ Components (all real, zero-dependency Node services):
    services; caps must be per-domain with a global circuit breaker
    (e.g. >5% fleet unhealthy = stop all automation, declare major
    incident — correlated failure means automation assumptions break).
-5. **Audit/incident storage**: in-memory + JSONL dies. → Append-only
-   event store, incident API backed by DB, retention + legal hold.
+5. **Audit/incident storage**: Redis-backed with retention caps +
+   JSONL. → Ship audit stream to append-only event store (S3/Object
+   Lock), incident API backed by DB, legal hold.
 6. **Gateway as choke point**: single gateway tier becomes the
    availability ceiling. → Per-domain gateways / service mesh
    (Envoy) with SLO telemetry at the mesh layer.

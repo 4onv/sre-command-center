@@ -24,6 +24,7 @@ x-service: &service
   environment:
     AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}"
     REDIS_URL: redis://redis:6379
+    OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
     # Optional OIDC SSO (JWT) alongside static token; empty = off.
     OIDC_ISSUER: "${OIDC_ISSUER:-}"
     OIDC_AUDIENCE: "${OIDC_AUDIENCE:-}"
@@ -82,6 +83,7 @@ services:
       SLO_POLL_MS: "1000"
       AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}"
       REDIS_URL: redis://redis:6379
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
     ports: ["8080:8080"]
     depends_on: [orders, payments, inventory, controller, redis]
 

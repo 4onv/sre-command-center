@@ -12,6 +12,10 @@
  *   POST /chaos         {latencyMs, errorRate, durationMs} inject faults
  *   POST /chaos/reset   clear all injected faults
  *   POST /chaos/kill    exit the process (compose/k8s restarts it)
+ * Mutating chaos calls carrying x-aegis-fencing-token are fenced:
+ * a token below the recorded high-water mark (stale ex-leader) is
+ * rejected 409 and NOT executed. No header = operator/dashboard
+ * call, admin auth still required.
  * Business routes are supplied by each service and are the only routes
  * chaos faults apply to (health/metrics/chaos always stay reachable so
  * the controller can observe and remediate).
@@ -145,6 +149,29 @@ function createService({ name, port, routes }) {
       return false;
     };
 
+    // Fencing: controller actions carry the leader's monotonic
+    // token. Reject stale leaders (partitioned, lease lost) with
+    // 409 before touching chaos state. High-water mark lives in
+    // shared state so every replica of this service agrees.
+    const checkFence = async () => {
+      const raw = req.headers["x-aegis-fencing-token"];
+      if (raw === undefined) return true;
+      const token = Number(raw);
+      if (!Number.isInteger(token) || token < 0) {
+        sendJson(res, 400, { error: "invalid_fencing_token", requestId: rid });
+        return false;
+      }
+      const accepted = await state.fenceCheck(`aegis:fence:${name}`, token);
+      if (!accepted) {
+        log("error", name, "stale fencing token rejected (ex-leader action blocked)",
+          { requestId: rid, fencingToken: token, path });
+        sendJson(res, 409, { error: "stale_fencing_token",
+                             fencingToken: token, requestId: rid });
+        return false;
+      }
+      return true;
+    };
+
     // ---- platform endpoints (never chaos-affected) ----
     if (path === "/live" || path === "/health" || path === "/ready") {
       chaosActive();
@@ -168,7 +195,7 @@ function createService({ name, port, routes }) {
       chaosActive();
       return sendJson(res, 200, { service: name, ...chaos, active: chaosActive() });
     }
-    if (path === "/chaos" && req.method === "POST") { if (!(await requireAdmin())) return;
+    if (path === "/chaos" && req.method === "POST") { if (!(await requireAdmin())) return; if (!(await checkFence())) return;
       const body = await readBody(req);
       chaos.latencyMs = Math.max(0, Math.min(10000, Number(body.latencyMs) || 0));
       chaos.errorRate = Math.max(0, Math.min(1, Number(body.errorRate) || 0));
@@ -176,12 +203,12 @@ function createService({ name, port, routes }) {
       log("info", name, "chaos injected", { latencyMs: chaos.latencyMs, errorRate: chaos.errorRate, requestId: rid });
       return sendJson(res, 200, { service: name, ...chaos, active: chaosActive() });
     }
-    if (path === "/chaos/reset" && req.method === "POST") { if (!(await requireAdmin())) return;
+    if (path === "/chaos/reset" && req.method === "POST") { if (!(await requireAdmin())) return; if (!(await checkFence())) return;
       chaos.latencyMs = 0; chaos.errorRate = 0; chaos.until = 0;
       log("info", name, "chaos reset", { requestId: rid });
       return sendJson(res, 200, { service: name, ...chaos, active: false });
     }
-    if (path === "/chaos/kill" && req.method === "POST") { if (!(await requireAdmin())) return;
+    if (path === "/chaos/kill" && req.method === "POST") { if (!(await requireAdmin())) return; if (!(await checkFence())) return;
       if (process.env.ALLOW_KILL === "0") return sendJson(res, 403, { error: "kill disabled" });
       sendJson(res, 200, { service: name, killing: true });
       log("error", name, "chaos kill: exiting process", { requestId: rid });

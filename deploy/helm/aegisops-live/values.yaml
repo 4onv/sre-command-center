@@ -51,7 +51,15 @@ auth:
     jwksUrl: ""
     requiredScope: ""
 
+# OpenTelemetry traces (optional): set endpoint to an OTLP/HTTP
+# collector (e.g. http://otel-collector:4318) to export spans.
+otel:
+  endpoint: ""
+  headers: ""          # e.g. "x-api-key=..." — prefer a Secret in prod
+
 # Shared state. Enable for multi-replica gateway/controller.
+# For managed Redis use rediss:// + REDIS_TLS_* (see state.js);
+# override REDIS_URL via external config and disable in-chart redis.
 redis:
   enabled: true
   image: redis:7.4-alpine
