@@ -1,0 +1,53 @@
+# Deployment template for the AegisAI operator. The image is a placeholder
+# you build yourself (python:3.12-slim + `pip install kopf kubernetes`,
+# COPY aegis_operator.py, CMD kopf run aegis_operator.py) — no prebuilt
+# image is published and nothing here is running in a live cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aegisai-operator
+  namespace: aegisai
+  labels:
+    app.kubernetes.io/name: aegisai-operator
+    app.kubernetes.io/part-of: aegisai
+spec:
+  replicas: 1 # single active reconciler; scale with kopf peering if needed
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: aegisai-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: aegisai-operator
+        app.kubernetes.io/part-of: aegisai
+    spec:
+      serviceAccountName: aegisai-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: operator
+          image: acraegisai.azurecr.io/aegisai-operator:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: ["run", "/app/aegis_operator.py", "--all-namespaces"]
+          command: ["kopf"]
+          resources:
+            requests: {cpu: "100m", memory: "128Mi"}
+            limits: {cpu: "500m", memory: "256Mi"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            exec:
+              command: ["python3", "-c", "import aegis_operator"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            exec:
+              command: ["python3", "-c", "import aegis_operator"]
+            initialDelaySeconds: 5
+            periodSeconds: 15

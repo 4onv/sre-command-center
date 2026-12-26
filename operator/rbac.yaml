@@ -1,0 +1,54 @@
+# Least-privilege RBAC for the AegisAI operator: it only reads/watches
+# AegisPolicy resources, patches their status, and emits Events. It cannot
+# read Secrets, mutate workloads, or touch other namespaces' resources
+# beyond the CRD it owns.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aegisai-operator
+  namespace: aegisai
+  labels:
+    app.kubernetes.io/name: aegisai-operator
+    app.kubernetes.io/part-of: aegisai
+automountServiceAccountToken: true
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aegisai-operator
+  labels:
+    app.kubernetes.io/name: aegisai-operator
+    app.kubernetes.io/part-of: aegisai
+rules:
+  - apiGroups: ["aegisai.io"]
+    resources: ["aegispolicies"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["aegisai.io"]
+    resources: ["aegispolicies/status"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: ["aegisai.io"]
+    resources: ["aegispolicies/finalizers"]
+    verbs: ["patch", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  # kopf peering/leadership objects (namespaced, no workload access)
+  - apiGroups: ["kopf.dev"]
+    resources: ["clusterkopfpeerings", "kopfpeerings"]
+    verbs: ["get", "list", "watch", "create", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aegisai-operator
+  labels:
+    app.kubernetes.io/name: aegisai-operator
+    app.kubernetes.io/part-of: aegisai
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: aegisai-operator
+subjects:
+  - kind: ServiceAccount
+    name: aegisai-operator
+    namespace: aegisai

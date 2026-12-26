@@ -1,0 +1,129 @@
+# AegisPolicy CRD — declares a workload's desired security/availability
+# posture for the AegisAI operator to evaluate. Template: apply to a real
+# cluster with `kubectl apply -f crd-aegispolicy.yaml`.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: aegispolicies.aegisai.io
+  labels:
+    app.kubernetes.io/name: aegisai-operator
+    app.kubernetes.io/part-of: aegisai
+spec:
+  group: aegisai.io
+  scope: Namespaced
+  names:
+    plural: aegispolicies
+    singular: aegispolicy
+    kind: AegisPolicy
+    shortNames:
+      - aegpol
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Ready
+          type: string
+          jsonPath: .status.ready
+        - name: Score
+          type: integer
+          jsonPath: .status.score
+        - name: Violations
+          type: integer
+          jsonPath: .status.violationCount
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [image, replicas]
+              properties:
+                image:
+                  type: string
+                  description: Container image; must carry an immutable tag.
+                replicas:
+                  type: integer
+                  minimum: 0
+                  description: Desired replica count (>=2, >=3 in production).
+                environment:
+                  type: string
+                  enum: [production, staging, development]
+                  default: production
+                resources:
+                  type: object
+                  properties:
+                    requests:
+                      type: object
+                      properties:
+                        cpu: {type: string}
+                        memory: {type: string}
+                    limits:
+                      type: object
+                      properties:
+                        cpu: {type: string}
+                        memory: {type: string}
+                securityContext:
+                  type: object
+                  properties:
+                    runAsNonRoot: {type: boolean}
+                    readOnlyRootFilesystem: {type: boolean}
+                    capabilities:
+                      type: object
+                      properties:
+                        drop:
+                          type: array
+                          items: {type: string}
+                probes:
+                  type: object
+                  properties:
+                    liveness: {type: boolean}
+                    readiness: {type: boolean}
+                labels:
+                  type: object
+                  additionalProperties: {type: string}
+            status:
+              type: object
+              properties:
+                score: {type: integer, minimum: 0, maximum: 100}
+                ready: {type: boolean}
+                violationCount: {type: integer, minimum: 0}
+                observedGeneration: {type: integer}
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required: [type, status]
+                    properties:
+                      type: {type: string}
+                      status: {type: string, enum: ["True", "False", "Unknown"]}
+                      reason: {type: string}
+                      message: {type: string}
+                      lastTransitionTime: {type: string, format: date-time}
+---
+# Example instance (compliant spec -> Ready=True, score 100)
+apiVersion: aegisai.io/v1alpha1
+kind: AegisPolicy
+metadata:
+  name: orders
+  namespace: aegisai
+spec:
+  image: acraegisai.azurecr.io/orders:1.4.2
+  replicas: 3
+  environment: production
+  resources:
+    requests: {cpu: "250m", memory: "256Mi"}
+    limits: {cpu: "500m", memory: "512Mi"}
+  securityContext:
+    runAsNonRoot: true
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  probes:
+    liveness: true
+    readiness: true
+  labels:
+    owner: commerce
+    app: orders
