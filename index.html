@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AegisOps — SRE Command Center | Chaos, GitOps, Policy, Multi-Cloud SRE Platform</title>
-<meta name="description" content="AegisOps SRE Command Center by Subhasis Nanda: service topology and cascading-failure simulator, chaos engineering lab, HPA autoscaling simulator, GitOps drift visualizer, policy-as-code engine, multi-cloud cost optimizer, incident commander, SLO and Kubernetes tools.">
+<title>AegisAI — Autonomous Multi-Agent SRE Platform | AI Agents, RAG, ML Anomaly Detection, SRE</title>
+<meta name="description" content="AegisAI — Autonomous Multi-Agent SRE Platform by Subhasis Nanda: multi-agent incident response with guardrails, RAG runbook copilot, ML anomaly detection and Holt-Winters forecasting, log intelligence, distributed-trace analysis, agent evaluations, guarded auto-remediation, plus a live digital twin, war-room replay, self-healing loop, predictive autoscaling, attack graph, carbon/cost optimizer, chaos, GitOps, policy-as-code, multi-cloud cost and SLO modules. Agents and ML run locally on simulated telemetry.">
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1220'/%3E%3Cpath d='M6 20 L12 20 L15 10 L19 24 L22 20 L26 20' stroke='%2338bdf8' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
@@ -13,21 +13,28 @@
 
 <header class="site-header">
   <div class="wrap header-inner">
-    <a class="brand" href="#top" aria-label="AegisOps SRE Command Center home">
+    <a class="brand" href="#top" aria-label="AegisAI Autonomous Multi-Agent SRE Platform home">
       <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#0b1220"/><path d="M6 20 L12 20 L15 10 L19 24 L22 20 L26 20" stroke="#38bdf8" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>AegisOps <small>SRE Command Center</small></span>
+      <span>AegisAI <small>Autonomous Multi-Agent SRE Platform</small></span>
     </a>
     <nav aria-label="Sections">
+      <a href="#ai-agents" data-ai-tab="ai-agents">AI Agents</a>
+      <a href="#ai-rag" data-ai-tab="ai-rag">RAG Copilot</a>
+      <a href="#ai-ml" data-ai-tab="ai-ml">ML Forecast</a>
+      <a href="#ai-logs" data-ai-tab="ai-logs">Logs</a>
+      <a href="#ai-traces" data-ai-tab="ai-traces">Traces</a>
+      <a href="#ai-evals" data-ai-tab="ai-evals">Evals</a>
+      <a href="#wow-twin">Digital Twin</a>
+      <a href="#wow-warroom">War Room</a>
       <a href="#topology">Topology</a>
       <a href="#chaos">Chaos</a>
       <a href="#hpa">HPA</a>
       <a href="#gitops">GitOps</a>
       <a href="#policy">Policy</a>
-      <a href="#cost">Multi-Cloud</a>
+      <a href="#cost">Cost</a>
       <a href="#incident">Incident</a>
       <a href="#slo">SLO</a>
       <a href="#pipeline">CI/CD</a>
-      <a href="#architecture">Architecture</a>
       <a href="#about">About</a>
     </nav>
   </div>
@@ -35,21 +42,30 @@
 
 <main id="main" class="wrap">
   <section class="hero" id="top">
-    <p class="eyebrow">Multi-Cloud DevOps · SRE · Azure + AWS · AZ-400</p>
-    <h1>AegisOps: a full SRE platform, simulated in your browser.</h1>
-    <p class="lede">Eleven working modules — cascading-failure topology simulation, a chaos
-      engineering lab, HPA autoscaling, GitOps drift detection, policy-as-code, multi-cloud
-      cost optimisation, incident command, SLO maths, Kubernetes rightsizing and CI/CD YAML
-      generation for GitHub Actions + Azure DevOps. Backed by a FastAPI service, Terraform
-      (Azure + AWS), Bicep, Helm, Argo CD, Prometheus/Grafana and ADRs in the repo.
-      Every simulation runs locally in your browser.</p>
+    <p class="eyebrow">AI Agents · RAG · ML · Multi-Cloud DevOps · SRE · Azure + AWS · AZ-400</p>
+    <h1>AegisAI: an autonomous multi-agent SRE platform, simulated in your browser.</h1>
+    <p class="lede">Twenty-four working modules: multi-agent incident response with approval
+      guardrails, a RAG runbook copilot with citations, ML anomaly detection + Holt-Winters
+      forecasting, log intelligence, distributed-trace analysis, agent evaluations and guarded
+      auto-remediation, a live digital twin with fault injection, a synchronized war-room replay, a guarded self-healing loop, predictive autoscaling, an attack graph and a carbon/cost optimizer — on top of cascading-failure topology simulation, a chaos engineering
+      lab, HPA autoscaling, GitOps drift detection, policy-as-code, multi-cloud cost
+      optimisation, incident command, SLO maths, Kubernetes rightsizing and CI/CD YAML
+      generation. Backed by a FastAPI service, Terraform (Azure + AWS), Bicep, Helm, Argo CD,
+      Prometheus/Grafana and ADRs in the repo.</p>
+    <p class="lede ai-honesty-hero"><strong>Honesty note:</strong> the agents and ML run locally
+      with deterministic algorithms on simulated telemetry — no LLM is called by default; an
+      optional bring-your-own-key LLM hook is off unless you enable it.</p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="#chaos">Run a chaos experiment</a>
+      <a class="btn btn-primary" href="#ai-agents" data-ai-tab="ai-agents">Run the AI agents</a>
+      <a class="btn btn-war" href="#wow-warroom">Enter War Room</a>
+      <a class="btn" href="#chaos">Run a chaos experiment</a>
       <a class="btn" href="https://github.com/Subhasis0007" target="_blank" rel="noopener">GitHub profile</a>
       <a class="btn" href="https://www.linkedin.com/in/subhasis-n-278524190" target="_blank" rel="noopener">LinkedIn</a>
     </div>
     <ul class="stat-strip" aria-label="Highlights">
-      <li><strong>11</strong><span>interactive modules</span></li>
+      <li><strong>24</strong><span>interactive modules</span></li>
+      <li><strong>7</strong><span>AI modules: agents, RAG, ML, logs, traces, evals, remediation</span></li>
+      <li><strong>20+</strong><span>runbooks in the RAG corpus</span></li>
       <li><strong>8</strong><span>simulated microservices</span></li>
       <li><strong>2</strong><span>clouds: Azure + AWS</span></li>
       <li><strong>0</strong><span>tracking / sign-up</span></li>
@@ -215,7 +231,7 @@
 
   <!-- Platform modules -->
   <section class="card platform-intro" aria-labelledby="platform-heading">
-    <h2 id="platform-heading">AegisOps Platform Modules</h2>
+    <h2 id="platform-heading">AegisAI Platform Modules</h2>
     <p class="section-intro">A simulated production platform: 8 microservices across availability
       zones, GitOps delivery, policy gates, chaos experiments and incident command. Pick a module —
       every result is computed live from the same engine covered by the repo's unit tests.</p>
@@ -224,6 +240,471 @@
       <a href="#gitops">GitOps</a><a href="#policy">Policy Engine</a><a href="#cost">Multi-Cloud Cost</a>
       <a href="#incident">Incident Commander</a>
     </nav>
+  </section>
+
+  <!-- AI modules -->
+  <section class="card ai-section" id="ai" aria-labelledby="ai-heading">
+    <p class="eyebrow">AegisAI · Autonomous Multi-Agent SRE</p>
+    <h2 id="ai-heading">AI · Autonomous Multi-Agent SRE Platform</h2>
+    <p class="section-intro">Seven AI modules on top of the platform below: a multi-agent
+      incident-response team (LangGraph-style orchestration: planner, investigators, critic and
+      executor with MCP-style read-only tools and approval guardrails), a RAG runbook copilot,
+      ML anomaly detection + Holt-Winters forecasting, log intelligence, distributed-trace
+      analysis, agent evaluations and guarded auto-remediation.</p>
+    <p class="ai-honesty"><strong>Honesty note:</strong> the agents and ML run locally in your
+      browser with deterministic algorithms on simulated telemetry — no LLM is called and nothing
+      leaves this page. An optional bring-your-own-key LLM hook is off by default (see the RAG tab).</p>
+
+    <div class="ai-tabs" id="ai-tabs" role="tablist" aria-label="AI modules">
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-agents" aria-controls="ai-agents" aria-selected="true">AI Agents</button>
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-rag" aria-controls="ai-rag" aria-selected="false" tabindex="-1">RAG Copilot</button>
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-ml" aria-controls="ai-ml" aria-selected="false" tabindex="-1">ML Forecast</button>
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-logs" aria-controls="ai-logs" aria-selected="false" tabindex="-1">Log Intelligence</button>
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-traces" aria-controls="ai-traces" aria-selected="false" tabindex="-1">Trace Analyzer</button>
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-evals" aria-controls="ai-evals" aria-selected="false" tabindex="-1">Agent Evals</button>
+      <button type="button" class="ai-tab" role="tab" id="ai-tab-remediation" aria-controls="ai-remediation" aria-selected="false" tabindex="-1">Auto-Remediation</button>
+    </div>
+
+    <!-- a. Multi-Agent Incident Response -->
+    <div class="ai-panel" role="tabpanel" id="ai-agents" aria-labelledby="ai-tab-agents">
+      <h3>Multi-Agent Incident Response</h3>
+      <p class="section-intro">A planner decomposes the incident, specialist agents investigate
+        with read-only tools, a critic challenges weak hypotheses, and an executor proposes
+        actions — unsafe or low-confidence actions are blocked or held for approval.</p>
+      <form id="ai-agent-form" class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="ai-agent-scenario">Incident scenario</label>
+          <select id="ai-agent-scenario"></select></div>
+        <div class="field"><label for="ai-agent-autonomy">Autonomy mode</label>
+          <select id="ai-agent-autonomy">
+            <option value="supervised" selected>Supervised — approval for risky actions</option>
+            <option value="autonomous">Autonomous — execute within guardrails</option>
+          </select></div>
+        <div class="field"><label for="ai-agent-threshold">Confidence threshold
+          (<output id="ai-agent-threshold-value" for="ai-agent-threshold">70%</output>)</label>
+          <input id="ai-agent-threshold" type="range" min="30" max="95" step="5" value="70"></div>
+        <div class="field"><label for="ai-agent-seed">Simulation seed</label>
+          <input id="ai-agent-seed" type="number" min="1" step="1" value="42"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="ai-agent-run">Run agents</button>
+          <button type="button" class="btn" id="ai-agent-show-all">Show all steps</button>
+        </div>
+      </form>
+      <p class="ai-guardrail"><strong>Guardrails:</strong> read-only tools by default, dry-run
+        before any mutation, blast-radius and risk checks on every action, confidence threshold
+        enforced, and a human approval gate in supervised mode. Blocked actions are reported,
+        never silently executed.</p>
+      <p class="ai-status" id="ai-agent-status" aria-live="polite"></p>
+      <div id="ai-agent-cards" class="ai-agent-cards" aria-label="Agent team"></div>
+      <details class="ai-tools-details">
+        <summary>MCP-style tool registry (read-only tools the agents can call)</summary>
+        <ul class="ai-tools" id="ai-agent-tools"></ul>
+      </details>
+      <div class="ai-metrics" id="ai-agent-metrics" aria-label="Incident metrics"></div>
+      <div class="grid-2">
+        <div>
+          <h4>Agent trace</h4>
+          <ol class="ai-trace" id="ai-agent-trace"></ol>
+        </div>
+        <div>
+          <h4>Hypotheses</h4>
+          <div id="ai-agent-hypotheses"></div>
+          <h4>Root cause</h4>
+          <div id="ai-agent-rootcause" aria-live="polite"></div>
+          <h4>Verdict</h4>
+          <p class="verdict" id="ai-agent-verdict"></p>
+        </div>
+      </div>
+      <h4>Proposed actions</h4>
+      <div class="table-scroll"><table id="ai-agent-actions-table">
+        <caption>Executor actions with risk, blast radius and approval status</caption>
+        <thead><tr><th scope="col">Action</th><th scope="col">Risk</th><th scope="col">Blast radius</th>
+        <th scope="col">Approval</th><th scope="col">Status</th><th scope="col">Command / dry-run</th></tr></thead>
+        <tbody id="ai-agent-actions"></tbody>
+      </table></div>
+      <h4>Stakeholder comms update</h4>
+      <p class="ai-comms" id="ai-agent-comms" aria-live="polite"></p>
+    </div>
+
+    <!-- b. RAG Runbook Copilot -->
+    <div class="ai-panel" role="tabpanel" id="ai-rag" aria-labelledby="ai-tab-rag">
+      <h3>RAG Runbook Copilot</h3>
+      <p class="section-intro">Ask an operational question. Retrieval is local TF-IDF over a corpus
+        of 20+ runbooks (chunked, scored and cited) — the answer is composed from the retrieved
+        chunks with citations, entirely offline. No embeddings API, no network call.</p>
+      <form id="ai-rag-form" class="ai-rag-form" autocomplete="off">
+        <div class="field ai-rag-query-field"><label for="ai-rag-query">Question for the runbook copilot</label>
+          <input id="ai-rag-query" type="text"
+                 value="Pods are in CrashLoopBackOff after a deploy, what should I check first?"></div>
+        <button type="submit" class="btn btn-primary" id="ai-rag-ask">Ask copilot</button>
+      </form>
+      <div class="ai-chips" id="ai-rag-chips" aria-label="Suggested questions">
+        <button type="button" class="ai-chip" data-ai-question="How do I roll back a bad Kubernetes deployment safely?">Roll back a bad deploy</button>
+        <button type="button" class="ai-chip" data-ai-question="Database connection pool exhausted: how do I diagnose and mitigate?">DB connection pool exhausted</button>
+        <button type="button" class="ai-chip" data-ai-question="TLS certificate is expiring soon, what is the renewal runbook?">TLS certificate expiry</button>
+        <button type="button" class="ai-chip" data-ai-question="HPA is not scaling despite high CPU, what should I check?">HPA not scaling</button>
+        <button type="button" class="ai-chip" data-ai-question="Error budget burn rate alert fired, how do I respond?">Burn-rate alert response</button>
+        <button type="button" class="ai-chip" data-ai-question="Node memory pressure and OOMKilled pods: mitigation steps?">OOMKilled / memory pressure</button>
+      </div>
+      <p class="ai-status" id="ai-rag-status" aria-live="polite"></p>
+      <div class="ai-rag-answer" id="ai-rag-answer" aria-live="polite"></div>
+      <div class="grid-2">
+        <div><h4>Citations</h4><ol class="ai-citations" id="ai-rag-citations"></ol></div>
+        <div><h4>Retrieved documents</h4><ul class="ai-retrieved" id="ai-rag-retrieved"></ul></div>
+      </div>
+      <details class="ai-byok">
+        <summary>Optional: bring your own LLM key (off by default)</summary>
+        <p class="ai-guardrail"><strong>Warning:</strong> this is an optional hook only — the core
+          copilot works fully offline and this page makes <em>no</em> network call with your key.
+          If a future version wires it up, the key would be held in memory only for this tab
+          session, never stored (no localStorage/cookies), never logged, and sent only to the
+          provider you select. Do not paste a production key into any demo page you do not control.</p>
+        <div class="form ai-controls">
+          <div class="field"><label for="ai-rag-byok-provider">LLM provider</label>
+            <select id="ai-rag-byok-provider">
+              <option value="none" selected>None — local TF-IDF only (default)</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="azure-openai">Azure OpenAI</option>
+              <option value="other">Other</option>
+            </select></div>
+          <div class="field"><label for="ai-rag-byok-key">API key (in-memory only, never stored)</label>
+            <input id="ai-rag-byok-key" type="password" autocomplete="off"
+                   placeholder="Not required — core works offline"></div>
+          <div class="field ai-actions-field">
+            <button type="button" class="btn" id="ai-rag-byok-clear">Clear key from memory</button>
+          </div>
+        </div>
+        <p class="ai-status" id="ai-rag-byok-status" aria-live="polite"></p>
+      </details>
+    </div>
+
+    <!-- c. ML Anomaly + Forecast -->
+    <div class="ai-panel" role="tabpanel" id="ai-ml" aria-labelledby="ai-tab-ml">
+      <h3>ML Anomaly Detection + Holt-Winters Forecast</h3>
+      <p class="section-intro">A seasonal metric series (hourly points, daily seasonality) with
+        injected anomalies. A robust seasonal detector scores every point; Holt-Winters triple
+        exponential smoothing fits trend + seasonality and forecasts ahead with a prediction band.
+        Detection quality is scored against the injected ground truth.</p>
+      <form id="ai-ml-form" class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="ai-ml-seed">Simulation seed</label>
+          <input id="ai-ml-seed" type="number" min="1" step="1" value="7"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="ai-ml-run">Run ML pipeline</button>
+        </div>
+      </form>
+      <p class="ai-status" id="ai-ml-status" aria-live="polite"></p>
+      <div class="ai-metrics" id="ai-ml-metrics" aria-label="Anomaly detection and forecast metrics"></div>
+      <div id="ai-ml-chart" class="chart ai-chart" role="img"
+           aria-label="Metric series with fitted values, forecast band and flagged anomalies"></div>
+      <p class="ai-legend"><span class="ai-swatch ai-swatch-series"></span> observed
+        <span class="ai-swatch ai-swatch-fitted"></span> Holt-Winters fitted
+        <span class="ai-swatch ai-swatch-forecast"></span> forecast + band
+        <span class="ai-swatch ai-swatch-anomaly"></span> flagged anomaly</p>
+    </div>
+
+    <!-- d. Log Intelligence -->
+    <div class="ai-panel" role="tabpanel" id="ai-logs" aria-labelledby="ai-tab-logs">
+      <h3>Log Intelligence</h3>
+      <p class="section-intro">Drain-style log template mining over simulated service logs:
+        variable tokens are masked into templates, error templates are ranked, volume is charted
+        per minute, and the error rate before vs after a deploy is correlated automatically.</p>
+      <form id="ai-logs-form" class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="ai-logs-seed">Simulation seed</label>
+          <input id="ai-logs-seed" type="number" min="1" step="1" value="11"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="ai-logs-run">Mine logs</button>
+        </div>
+      </form>
+      <p class="ai-status" id="ai-logs-status" aria-live="polite"></p>
+      <div class="ai-metrics" id="ai-logs-metrics" aria-label="Log summary metrics"></div>
+      <p class="verdict" id="ai-logs-correlation" aria-live="polite"></p>
+      <div id="ai-logs-chart" class="chart ai-chart" role="img"
+           aria-label="Log volume per minute, total versus errors"></div>
+      <div class="grid-2">
+        <div class="table-scroll"><table id="ai-logs-templates-table">
+          <caption>Top mined log templates</caption>
+          <thead><tr><th scope="col">Count</th><th scope="col">Share</th><th scope="col">Level</th>
+          <th scope="col">Template</th></tr></thead>
+          <tbody id="ai-logs-templates"></tbody>
+        </table></div>
+        <div><h4>Top error templates</h4><ol class="ai-error-ranking" id="ai-logs-errors"></ol></div>
+      </div>
+    </div>
+
+    <!-- e. Trace Analyzer -->
+    <div class="ai-panel" role="tabpanel" id="ai-traces" aria-labelledby="ai-tab-traces">
+      <h3>Distributed Trace Analyzer</h3>
+      <p class="section-intro">A simulated multi-service trace rendered as a waterfall: the
+        critical path is highlighted, error spans are red, and the bottleneck span (highest
+        self-time) plus tail-latency analysis tell you where the time actually went.</p>
+      <form id="ai-traces-form" class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="ai-traces-seed">Simulation seed</label>
+          <input id="ai-traces-seed" type="number" min="1" step="1" value="5"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="ai-traces-run">Analyze trace</button>
+        </div>
+      </form>
+      <p class="ai-status" id="ai-traces-status" aria-live="polite"></p>
+      <div class="ai-metrics" id="ai-traces-summary" aria-label="Trace summary metrics"></div>
+      <div id="ai-traces-waterfall" class="ai-waterfall" role="img"
+           aria-label="Trace waterfall: span bars by service, critical path highlighted, errors in red"></div>
+      <h4>Tail-latency analysis</h4>
+      <div class="ai-tail" id="ai-traces-tail" aria-live="polite"></div>
+    </div>
+
+    <!-- f. Agent Evaluation -->
+    <div class="ai-panel" role="tabpanel" id="ai-evals" aria-labelledby="ai-tab-evals">
+      <h3>Agent Evaluation Harness</h3>
+      <p class="section-intro">The agent team is graded like a model: every incident scenario is
+        replayed across autonomy configurations and seeds, scoring root-cause accuracy, time to
+        detect/mitigate and unsafe actions blocked. Export the full run as JSON for your records.</p>
+      <form id="ai-evals-form" class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="ai-evals-runs">Runs per scenario</label>
+          <input id="ai-evals-runs" type="number" min="1" max="50" step="1" value="5"></div>
+        <div class="field"><label for="ai-evals-seed">Simulation seed</label>
+          <input id="ai-evals-seed" type="number" min="1" step="1" value="3"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="ai-evals-run">Run evals</button>
+          <button type="button" class="btn" id="ai-evals-export" disabled>Export JSON</button>
+        </div>
+      </form>
+      <p class="ai-status" id="ai-evals-status" aria-live="polite"></p>
+      <div class="ai-metrics" id="ai-evals-aggregate" aria-label="Aggregate evaluation metrics"></div>
+      <h4>Configuration leaderboard</h4>
+      <div class="table-scroll"><table id="ai-evals-leaderboard-table">
+        <caption>Agent configurations ranked by score</caption>
+        <thead><tr><th scope="col">Configuration</th><th scope="col">Accuracy</th>
+        <th scope="col">Avg score</th><th scope="col">Avg time to mitigate</th>
+        <th scope="col">Unsafe blocked</th></tr></thead>
+        <tbody id="ai-evals-leaderboard"></tbody>
+      </table></div>
+      <h4>Per-run results</h4>
+      <div class="table-scroll"><table id="ai-evals-results-table">
+        <caption>Individual evaluation runs</caption>
+        <thead id="ai-evals-results-head"></thead>
+        <tbody id="ai-evals-results"></tbody>
+      </table></div>
+    </div>
+
+    <!-- g. Auto-Remediation -->
+    <div class="ai-panel" role="tabpanel" id="ai-remediation" aria-labelledby="ai-tab-remediation">
+      <h3>Guarded Auto-Remediation Playbooks</h3>
+      <p class="section-intro">Each scenario maps to a remediation playbook where every action
+        carries a risk score, blast radius, guardrails, a dry-run command and a rollback.
+        Approve or reject actions to simulate the human-in-the-loop gate — nothing is executed.</p>
+      <form id="ai-rem-form" class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="ai-rem-scenario">Incident scenario</label>
+          <select id="ai-rem-scenario"></select></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="ai-rem-run">Load playbook</button>
+        </div>
+      </form>
+      <p class="ai-status" id="ai-rem-status" aria-live="polite"></p>
+      <p class="ai-guardrail" id="ai-rem-policy" aria-live="polite"></p>
+      <div id="ai-rem-actions" class="ai-rem-actions"></div>
+    </div>
+  </section>
+
+  <!-- Wow-factor modules -->
+  <section class="card wow-section" id="wow" aria-labelledby="wow-heading">
+    <p class="eyebrow">Live Digital Twin · War Room · Self-Healing · Attack Graph</p>
+    <h2 id="wow-heading">Live Digital Twin &amp; War Room</h2>
+    <p class="section-intro">Six showpiece modules: a synchronized war-room replay, an animated
+      digital twin with fault injection, a guarded self-healing loop, predictive autoscaling,
+      an attack graph to the crown jewel, and a carbon + cost region optimizer.</p>
+    <p class="ai-honesty"><strong>Honesty note:</strong> all telemetry here is simulated locally
+      from seeded deterministic models — nothing is measured from a real cloud account, and
+      carbon/cost figures are labelled estimates for relative comparison.</p>
+    <nav class="module-tabs" aria-label="Wow-factor modules">
+      <a href="#wow-warroom">War Room</a><a href="#wow-twin">Digital Twin</a>
+      <a href="#wow-healing">Self-Healing</a><a href="#wow-predictive">Predictive Autoscaling</a>
+      <a href="#wow-attack">Attack Graph</a><a href="#wow-carbon">Carbon + Cost</a>
+    </nav>
+
+    <!-- War Room (showpiece) -->
+    <article class="wow-module wow-showpiece" id="wow-warroom" aria-labelledby="wow-war-heading">
+      <p class="eyebrow">Showpiece · One-click incident replay</p>
+      <h3 id="wow-war-heading">War Room Replay</h3>
+      <p class="section-intro">Press one button and replay a full incident: metrics, logs, traces,
+        chaos, agent actions and comms on one synchronized timeline, with a live health gauge.</p>
+      <form class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="wow-war-scenario">Scenario</label>
+          <select id="wow-war-scenario"></select></div>
+        <div class="field"><label for="wow-war-seed">Seed</label>
+          <input id="wow-war-seed" type="number" min="1" step="1" value="42"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary btn-war-big" id="wow-war-start">Start War Room</button>
+          <button type="button" class="btn" id="wow-war-play" aria-pressed="false">Play</button>
+        </div>
+      </form>
+      <div class="wow-scrub">
+        <label for="wow-war-scrub">Replay time</label>
+        <input id="wow-war-scrub" type="range" min="0" max="42" step="0.1" value="0"
+               aria-label="War room replay time in minutes">
+        <output id="wow-war-clock" for="wow-war-scrub">T+0 min</output>
+      </div>
+      <p class="ai-status" id="wow-war-status" aria-live="polite"></p>
+      <div class="ai-metrics" id="wow-war-metrics" aria-label="War room metrics at replay time"></div>
+      <div class="grid-2 wow-war-grid">
+        <div>
+          <h4>Error rate &amp; p99 latency</h4>
+          <div id="wow-war-chart" class="chart wow-chart" role="img"
+               aria-label="War room chart: error rate and p99 latency over the incident, with a replay cursor"></div>
+          <p class="ai-legend"><span class="ai-swatch ai-swatch-series"></span> error rate
+            <span class="ai-swatch ai-swatch-fitted"></span> p99 latency (scaled)
+            <span class="ai-swatch wow-swatch-cursor"></span> replay cursor</p>
+          <h4>System health</h4>
+          <div id="wow-war-gauge" class="wow-gauge" role="img" aria-label="System health gauge"></div>
+        </div>
+        <div>
+          <h4>Event stream</h4>
+          <ol class="wow-feed" id="wow-war-feed" aria-label="War room events up to replay time"></ol>
+        </div>
+      </div>
+      <div id="wow-war-summary" aria-live="polite"></div>
+    </article>
+
+    <!-- Digital Twin -->
+    <article class="wow-module" id="wow-twin" aria-labelledby="wow-twin-heading">
+      <h3 id="wow-twin-heading">Live Digital Twin — Fault Cascade</h3>
+      <p class="section-intro">Ten services, live traffic particles, health diffusing upstream
+        through the dependency graph. Inject a fault and watch the blast radius form, then recover
+        after mitigation. Red particles are errors. Click a node (or use the buttons) for metrics.</p>
+      <form class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="wow-twin-fault">Fault service</label>
+          <select id="wow-twin-fault"></select></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="wow-twin-inject">Inject fault</button>
+          <button type="button" class="btn" id="wow-twin-play" aria-pressed="false">Play</button>
+        </div>
+      </form>
+      <div class="wow-scrub">
+        <label for="wow-twin-scrub">Simulation tick</label>
+        <input id="wow-twin-scrub" type="range" min="0" max="47" step="1" value="0"
+               aria-label="Digital twin simulation tick">
+        <output id="wow-twin-clock" for="wow-twin-scrub">tick 0</output>
+      </div>
+      <p class="ai-status" id="wow-twin-status" aria-live="polite"></p>
+      <div class="wow-canvas-wrap">
+        <canvas id="wow-twin-canvas" width="960" height="540" role="img"
+          aria-label="Animated digital twin: service nodes coloured by health with traffic particles flowing along dependency edges. Use the service buttons below for exact metrics.">
+          Digital twin canvas is not supported in this browser; use the service buttons below.</canvas>
+      </div>
+      <div class="wow-node-buttons" id="wow-twin-nodes" aria-label="Select a service"></div>
+      <div class="grid-2">
+        <div><h4>Selected service</h4><div id="wow-twin-node-panel" aria-live="polite"></div></div>
+        <div><h4>Incident summary</h4>
+          <div class="ai-metrics" id="wow-twin-summary" aria-label="Digital twin incident summary"></div></div>
+      </div>
+    </article>
+
+    <!-- Self-Healing -->
+    <article class="wow-module" id="wow-healing" aria-labelledby="wow-heal-heading">
+      <h3 id="wow-heal-heading">Guarded Self-Healing Loop</h3>
+      <p class="section-intro">Detect → diagnose → remediate → verify, with guardrails that block
+        destructive actions and a verification step that can fail and force a replan.</p>
+      <form class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="wow-heal-scenario">Scenario</label>
+          <select id="wow-heal-scenario"></select></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="wow-heal-run">Run self-healing</button>
+          <button type="button" class="btn" id="wow-heal-showall">Show all</button>
+        </div>
+      </form>
+      <ol class="wow-phases" id="wow-heal-phases" aria-label="Self-healing phases">
+        <li data-phase="detect">Detect</li><li data-phase="diagnose">Diagnose</li>
+        <li data-phase="remediate">Remediate</li><li data-phase="verify">Verify</li>
+      </ol>
+      <div class="meter" aria-hidden="true"><div class="meter-fill" id="wow-heal-progress"></div></div>
+      <p class="ai-status" id="wow-heal-status" aria-live="polite"></p>
+      <ol class="wow-events" id="wow-heal-events" aria-label="Self-healing events"></ol>
+      <div class="grid-2">
+        <div><h4>Guardrails</h4><ul class="wow-guardrails" id="wow-heal-guardrails"></ul></div>
+        <div><h4>Result</h4>
+          <div class="ai-metrics" id="wow-heal-metrics" aria-label="Self-healing result metrics"></div></div>
+      </div>
+    </article>
+
+    <!-- Predictive Autoscaling -->
+    <article class="wow-module" id="wow-predictive" aria-labelledby="wow-pred-heading">
+      <h3 id="wow-pred-heading">Predictive vs Reactive Autoscaling</h3>
+      <p class="section-intro">Forecast-driven pre-scaling against a diurnal-plus-spike traffic
+        shape, compared with lagged threshold HPA: fewer SLO violations, lower cost.</p>
+      <form class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="wow-pred-seed">Seed</label>
+          <input id="wow-pred-seed" type="number" min="1" step="1" value="7"></div>
+        <div class="field"><label for="wow-pred-minutes">Window (minutes)</label>
+          <input id="wow-pred-minutes" type="number" min="30" max="360" step="30" value="180"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="wow-pred-run">Run comparison</button>
+        </div>
+      </form>
+      <p class="ai-status" id="wow-pred-status" aria-live="polite"></p>
+      <div id="wow-pred-chart" class="chart wow-chart" role="img"
+           aria-label="Chart: traffic and forecast versus reactive and predictive provisioned capacity"></div>
+      <p class="ai-legend"><span class="ai-swatch ai-swatch-series"></span> traffic (rps)
+        <span class="ai-swatch ai-swatch-forecast"></span> forecast
+        <span class="ai-swatch wow-swatch-reactive"></span> reactive capacity
+        <span class="ai-swatch ai-swatch-fitted"></span> predictive capacity</p>
+      <div id="wow-pred-callout" aria-live="polite"></div>
+      <div class="table-scroll"><table id="wow-pred-table-wrap">
+        <caption>Reactive HPA vs predictive autoscaling</caption>
+        <thead><tr><th scope="col">Metric</th><th scope="col">Reactive</th><th scope="col">Predictive</th></tr></thead>
+        <tbody id="wow-pred-table"></tbody></table></div>
+    </article>
+
+    <!-- Attack Graph -->
+    <article class="wow-module" id="wow-attack" aria-labelledby="wow-attack-heading">
+      <h3 id="wow-attack-heading">Attack Graph — Paths to the Crown Jewel</h3>
+      <p class="section-intro">Every simple path from the internet to the orders database,
+        per-node blast radius, and a greedy cut set of fixes that breaks them all.
+        Click a node to see what an attacker reaches from it.</p>
+      <p class="ai-status" id="wow-attack-status" aria-live="polite"></p>
+      <div id="wow-attack-graph" class="wow-attack-graph" role="img"
+           aria-label="Attack graph from internet entry points to the orders database crown jewel"></div>
+      <div class="wow-node-buttons" id="wow-attack-nodes" aria-label="Select an attack graph node"></div>
+      <div id="wow-attack-blast" aria-live="polite"></div>
+      <h4>Top attack paths</h4>
+      <div class="table-scroll"><table id="wow-attack-paths-wrap">
+        <caption>Highest-risk paths to the crown jewel</caption>
+        <thead><tr><th scope="col">Path</th><th scope="col">Hops</th><th scope="col">Risk</th>
+          <th scope="col">Success prob.</th><th scope="col">Weakest link</th></tr></thead>
+        <tbody id="wow-attack-paths"></tbody></table></div>
+      <h4>Cut-set recommendations</h4>
+      <p class="ai-status" id="wow-attack-summary"></p>
+      <div class="wow-cards" id="wow-attack-cut"></div>
+    </article>
+
+    <!-- Carbon + Cost -->
+    <article class="wow-module" id="wow-carbon" aria-labelledby="wow-carbon-heading">
+      <h3 id="wow-carbon-heading">Carbon + Cost Region Optimizer</h3>
+      <p class="section-intro">Azure and AWS regions compared on simulated monthly cost, CO₂ and
+        latency from India, with the Pareto frontier highlighted — no region on the frontier is
+        beaten on both cost and carbon.</p>
+      <form class="form ai-controls" autocomplete="off">
+        <div class="field"><label for="wow-carbon-requests">Requests / day</label>
+          <input id="wow-carbon-requests" type="number" min="0" step="100000" value="2000000"></div>
+        <div class="field"><label for="wow-carbon-compute">Compute hours / month</label>
+          <input id="wow-carbon-compute" type="number" min="0" step="10" value="730"></div>
+        <div class="field"><label for="wow-carbon-storage">Storage (GB)</label>
+          <input id="wow-carbon-storage" type="number" min="0" step="10" value="200"></div>
+        <div class="field ai-actions-field">
+          <button type="button" class="btn btn-primary" id="wow-carbon-run">Optimize regions</button>
+        </div>
+      </form>
+      <p class="ai-status" id="wow-carbon-status" aria-live="polite"></p>
+      <div class="wow-cards" id="wow-carbon-cards" aria-label="Region recommendations"></div>
+      <div id="wow-carbon-scatter" class="chart wow-chart" role="img"
+           aria-label="Scatter chart of monthly cost versus monthly CO2 per region, Pareto-optimal regions highlighted"></div>
+      <div class="table-scroll"><table id="wow-carbon-table-wrap">
+        <caption>Regions by simulated monthly cost (estimates)</caption>
+        <thead><tr><th scope="col">Region</th><th scope="col">Cost / mo</th><th scope="col">CO₂ kg / mo</th>
+          <th scope="col">kWh / mo</th><th scope="col">Grid gCO₂/kWh</th><th scope="col">Renewable</th>
+          <th scope="col">Latency from India</th><th scope="col">Pareto</th></tr></thead>
+        <tbody id="wow-carbon-table"></tbody></table></div>
+      <p class="ai-honesty"><strong>Estimate disclaimer:</strong> prices, PUE and carbon
+        intensities are labelled estimates for relative comparison, not live cloud quotes.</p>
+    </article>
   </section>
 
   <section class="card" id="topology" aria-labelledby="topology-heading">
@@ -514,6 +995,7 @@
       <li>Microsoft Azure</li><li>AWS</li><li>Kubernetes</li><li>Docker</li><li>Terraform</li>
       <li>Bicep</li><li>Azure DevOps</li><li>GitHub Actions</li><li>Argo CD</li><li>Helm</li>
       <li>Prometheus</li><li>Grafana</li><li>Linux</li><li>AZ-400</li><li>FastAPI</li><li>Kyverno</li><li>Chaos Engineering</li>
+      <li>AI Agents</li><li>RAG</li><li>MCP</li><li>Anomaly Detection</li><li>LangGraph-style Orchestration</li><li>Kubernetes Operator</li>
     </ul>
     <p>
       <a class="btn" href="https://github.com/Subhasis0007" target="_blank" rel="noopener">github.com/Subhasis0007</a>
@@ -524,7 +1006,7 @@
 
 <footer class="site-footer">
   <div class="wrap">
-    <p>AegisOps — SRE Command Center · Built with vanilla HTML/CSS/JS · Deployed on GitHub Pages via GitHub Actions ·
+    <p>AegisAI — Autonomous Multi-Agent SRE Platform · Agents/ML run locally on simulated telemetry (optional BYO-key LLM off by default) · Built with vanilla HTML/CSS/JS · Deployed on GitHub Pages via GitHub Actions ·
       MIT License · © 2026 Subhasis Nanda</p>
   </div>
 </footer>
@@ -533,7 +1015,11 @@
 
 <script src="calculators.js"></script>
 <script src="platform.js"></script>
+<script src="ai-engine.js"></script>
 <script src="app.js"></script>
 <script src="platform-ui.js"></script>
+<script src="ai-ui.js"></script>
+<script src="wow-engine.js"></script>
+<script src="wow-ui.js"></script>
 </body>
 </html>
