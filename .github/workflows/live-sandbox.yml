@@ -1,0 +1,23 @@
+name: Live sandbox safety
+on:
+  pull_request:
+    paths:
+      - "services/**"
+      - "render.yaml"
+      - ".github/workflows/live-sandbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Real localhost sandbox and security constraints
+        run: node --test services/demo/sandbox.test.mjs

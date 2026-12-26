@@ -235,7 +235,7 @@ const drain = gracefulShutdown(server, { service: "gateway",
   onShutdown: () => { draining = true; slo.stop(); } });
 if (require.main === module) {
   slo.start();
-  server.listen(PORT, () => log("info", "gateway", "listening",
+  server.listen(PORT, ...(process.env.AEGIS_BIND_HOST ? [process.env.AEGIS_BIND_HOST] : []), () => log("info", "gateway", "listening",
     { port: PORT, auth: Boolean(adminToken), stateBackend: state.kind }));
 }
 module.exports = { server, slo, SERVICES, breakers, state, shutdown: drain.shutdown };

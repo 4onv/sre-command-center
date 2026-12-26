@@ -421,7 +421,7 @@ const server = http.createServer(async (req, res) => {
 const drain = gracefulShutdown(server, { service: "controller",
   onShutdown: async () => { draining = true; await incidentStore.flush(); await elector.stop(); } });
 if (require.main === module) {
-  server.listen(PORT, () => slog("info", "controller", "listening",
+  server.listen(PORT, ...(process.env.AEGIS_BIND_HOST ? [process.env.AEGIS_BIND_HOST] : []), () => slog("info", "controller", "listening",
     { port: PORT, watching: Object.keys(SERVICES), auth: Boolean(adminToken),
       stateBackend: stateStore.kind }));
   elector.start().then(() => slog("info", "controller", "leader election started",

@@ -30,6 +30,10 @@ curl localhost:8080/incidents      # controller remediates + verifies recovery
 curl -X POST localhost:8080/chaos/payments/kill     # process kill -> restart -> verified
 ```
 
+Optional free-host profile: [real Aegis service sandbox](docs/live-sandbox.md)
+provides a protected, bounded incident drill and a Free Render deployment
+configuration. Hosted availability is separate from the local/CI verification.
+
 No Docker? `node services/test/e2e-local.mjs` runs the identical loop
 with real child processes and asserts alert + auto-recovery.
 Kubernetes: `helm install aegis deploy/helm/aegisops-live -n aegisops --create-namespace`

@@ -1,0 +1,17 @@
+# Optional, explicitly Free demo only. Import this Blueprint from the
+# deployment branch. Disable automatic deployment to conserve free build minutes.
+services:
+  - type: web
+    name: aegis-live-sandbox
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeployTrigger: "off"
+    buildCommand: node --check services/demo/supervisor.mjs
+    startCommand: node --max-old-space-size=64 services/demo/supervisor.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DEMO_ACCESS_TOKEN
+        generateValue: true
