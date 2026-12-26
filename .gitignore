@@ -1,0 +1,13 @@
+# Dependencies (none required, but keep the tree clean)
+node_modules/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Local scratch
+*.log
+.env
