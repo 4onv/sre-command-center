@@ -119,13 +119,26 @@ class SloEngine {
       return { service: name, up, requests: 0, errors: 0, availability: null,
                errorRatio: null, burnRate: null, budgetRemainingPct: null };
     }
-    // Handle counter resets (process restart): sum positive deltas only.
+    // Requests and errors belong to the same counter epoch. Independent
+    // positive deltas lose requests after a restart and can count more
+    // errors than requests. When counters reset (or uptime rolls back),
+    // include the new epoch's observed counters together.
     let requests = 0, errors = 0;
     for (let i = 1; i < ups.length; i++) {
-      const dt = ups[i].total - ups[i - 1].total;
-      const de = ups[i].errors - ups[i - 1].errors;
-      if (dt > 0) requests += dt;
-      if (de > 0) errors += de;
+      const prev = ups[i - 1], curr = ups[i];
+      const dt = curr.total - prev.total;
+      const de = curr.errors - prev.errors;
+      const uptimeReset = Number.isFinite(prev.uptimeSeconds) &&
+        Number.isFinite(curr.uptimeSeconds) && curr.uptimeSeconds < prev.uptimeSeconds;
+      // If the aggregate error delta exceeds the request delta, these
+      // samples cannot belong to the same monotonic counter epoch.
+      if (uptimeReset || dt < 0 || de < 0 || de > dt) {
+        requests += curr.total;
+        errors += curr.errors;
+      } else {
+        requests += dt;
+        errors += de;
+      }
     }
     // Seed: if the earliest snapshot is from a process younger than the
     // window, its counters all fall inside the window, so include them.
