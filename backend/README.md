@@ -1,6 +1,7 @@
-# AegisOps API (backend)
+# AegisAI API + AI layer (backend)
 
-FastAPI service behind the AegisOps SRE Command Center console. It exposes
+FastAPI service behind the AegisAI SRE platform console, plus the
+stdlib-only AI layer (`agents.py`, `mcp_server.py`). It exposes
 the console's SRE calculations as an API so they can be reused from CI,
 runbooks, and other services. **Stateless, no external calls** — topology
 and metrics endpoints return clearly-labelled sample data, not live
@@ -53,6 +54,41 @@ uvicorn main:app --reload --port 8000
 docker build -t aegisops-api .
 docker run --rm -p 8000:8000 aegisops-api
 ```
+
+## AI layer: agents.py + mcp_server.py (stdlib only, simulated/local)
+
+`agents.py` — multi-agent incident orchestration (Planner, Investigator,
+Remediator, Critic, Communicator), tool registry, guardrails, TF-IDF
+runbook RAG with citations, z-score/EWMA anomaly detection and
+Holt-Winters-lite forecasting. No external dependencies, no LLM call, no
+live telemetry.
+
+```python
+import agents
+result = agents.run_incident("bad-deploy", seed=42, autonomy="supervised")
+print(result["root_cause"], result["metrics"])
+print(agents.rag_query("postgres connection pool exhaustion", k=3))
+print(agents.detect_anomalies([10, 11, 10, 9, 10, 95, 10]))
+print(agents.forecast_holt_winters([100, 120, 90, 80] * 3, horizon=6))
+```
+
+Scenarios: `db-connection-exhaustion`, `bad-deploy`, `az-outage`,
+`memory-leak`, `cert-expiry`. Autonomy: `observe`, `suggest`,
+`supervised`, `autonomous` — unsafe actions are blocked at every level.
+
+`mcp_server.py` — MCP-style JSON-RPC 2.0 server over stdio (following the
+Model Context Protocol shape; written from scratch on the stdlib, not an
+official SDK) exposing `slo_error_budget`, `topology_health`,
+`policy_evaluate`, `incident_run`, `runbook_search`, `anomaly_detect`:
+
+```bash
+python3 mcp_server.py   # one JSON-RPC request per line on stdin
+# {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
+# {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+# {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"runbook_search","arguments":{"query":"certificate expiry"}}}
+```
+
+Design and limitations: [../docs/ai-architecture.md](../docs/ai-architecture.md).
 
 ## Configuration (environment)
 

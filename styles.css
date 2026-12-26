@@ -208,3 +208,241 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .pill.info { color: var(--accent); border-color: var(--accent); }
 .conf-bar { height: 10px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 4px 0 10px; }
 .conf-fill { height: 100%; background: var(--accent); }
+
+/* AegisAI modules */
+.ai-section { border-color: var(--accent); }
+.ai-honesty, .ai-guardrail {
+  border-left: 4px solid var(--warn); background: var(--bg-2);
+  padding: 12px 16px; border-radius: 0 10px 10px 0; color: var(--muted);
+}
+.ai-honesty strong, .ai-guardrail strong { color: var(--warn); }
+.ai-honesty-hero { font-size: 0.95rem; }
+.ai-muted { color: var(--muted); font-size: 0.88rem; }
+.ai-status { color: var(--muted); min-height: 1.4em; font-size: 0.92rem; }
+.ai-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.ai-tab {
+  border: 1px solid var(--border); background: var(--bg-2); color: var(--muted);
+  border-radius: 999px; padding: 9px 17px; font-weight: 700; font-size: 0.93rem; cursor: pointer;
+  font-family: inherit;
+}
+.ai-tab:hover { color: var(--accent); border-color: var(--accent); }
+.ai-tab[aria-selected="true"] { background: var(--accent); color: #04263b; border-color: var(--accent); }
+.ai-panel { padding-top: 10px; }
+.ai-panel[hidden] { display: none; }
+.ai-panel h4 { margin: 20px 0 8px; }
+.ai-controls { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-top: 16px; }
+.ai-actions-field { flex-direction: row; align-items: end; gap: 10px; flex-wrap: wrap; }
+input[type="password"] {
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 9px; padding: 10px 12px; font-size: 1rem; width: 100%;
+}
+.ai-metrics { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0 6px; }
+.ai-chip-metric {
+  background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 12px 16px; display: flex; flex-direction: column; min-width: 130px; flex: 1 1 130px;
+}
+.ai-chip-metric strong { font-size: 1.12rem; color: var(--accent); overflow-wrap: anywhere; }
+.ai-chip-metric span { color: var(--muted); font-size: 0.82rem; }
+.ai-cmd { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ai-pre { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; max-height: 180px; }
+
+/* agent cards + trace */
+.ai-agent-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
+.ai-agent-card {
+  background: var(--card-2); border: 1px solid var(--border); border-top: 4px solid var(--agent-color, var(--accent));
+  border-radius: var(--radius); padding: 14px 16px;
+}
+.ai-agent-card h4 { margin: 0 0 4px; color: var(--agent-color, var(--accent)); }
+.ai-agent-card p { margin: 0 0 8px; color: var(--muted); font-size: 0.88rem; }
+.ai-agent-idle { opacity: 0.55; }
+.ai-agent-steps { font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ai-tools-details, .ai-byok { margin: 14px 0; border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 16px; background: var(--bg-2); }
+.ai-tools-details summary, .ai-byok summary { cursor: pointer; font-weight: 700; color: var(--accent); }
+.ai-tools { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.ai-tools li span { color: var(--muted); display: block; font-size: 0.88rem; }
+.ai-trace { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.ai-step {
+  background: var(--bg-2); border: 1px solid var(--border);
+  border-left: 5px solid var(--agent-color, var(--accent));
+  border-radius: 0 10px 10px 0; padding: 12px 16px;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.ai-step p { margin: 6px 0 0; color: var(--muted); }
+.ai-step-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.ai-step-agent { font-weight: 800; color: var(--agent-color, var(--accent)); }
+.ai-step-meta { color: var(--muted); font-size: 0.82rem; }
+.ai-step-pending { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.ai-conf-row { margin-bottom: 4px; }
+.ai-conf-head { display: flex; justify-content: space-between; gap: 12px; font-size: 0.92rem; }
+.ai-conf-head strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+.ai-comms { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; white-space: pre-wrap; }
+
+/* RAG */
+.ai-rag-form { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-top: 16px; }
+.ai-rag-query-field { flex: 1 1 420px; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.ai-chip {
+  border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+  border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 0.87rem; cursor: pointer; font-family: inherit;
+}
+.ai-chip:hover { border-color: var(--accent); color: var(--accent); }
+.ai-rag-answer { background: var(--bg-2); border: 1px solid var(--accent); border-radius: var(--radius); padding: 6px 18px 14px; margin-top: 10px; }
+.ai-citations blockquote {
+  margin: 8px 0 14px; padding: 10px 14px; border-left: 4px solid var(--accent);
+  background: var(--bg-2); color: var(--muted); border-radius: 0 10px 10px 0;
+}
+.ai-retrieved { list-style: none; padding: 0; margin: 0; }
+.ai-retrieved li { margin-bottom: 6px; }
+
+/* charts: ML, logs, traces */
+.ai-chart .ai-line-fitted { stroke: var(--accent-2); fill: none; stroke-width: 1.8; stroke-dasharray: 5 4; opacity: 0.85; }
+.ai-chart .ai-line-forecast { stroke: #f472b6; fill: none; stroke-width: 2.5; }
+.ai-chart .ai-band { fill: rgba(244, 114, 182, 0.16); stroke: none; }
+.ai-chart .ai-forecast-split { stroke: var(--muted); stroke-dasharray: 4 4; }
+.ai-chart .ai-anomaly-dot { fill: var(--danger); stroke: #fff; stroke-width: 1.2; }
+.ai-chart .ai-bar-total { fill: rgba(56, 189, 248, 0.55); }
+.ai-chart .ai-bar-error { fill: var(--danger); }
+.ai-chart .ai-deploy-line { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 6 4; }
+.ai-legend { color: var(--muted); font-size: 0.88rem; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ai-swatch { display: inline-block; width: 22px; height: 5px; border-radius: 3px; vertical-align: middle; }
+.ai-swatch-series { background: var(--accent); }
+.ai-swatch-fitted { background: var(--accent-2); }
+.ai-swatch-forecast { background: #f472b6; }
+.ai-swatch-anomaly { background: var(--danger); width: 11px; height: 11px; border-radius: 50%; }
+.ai-error-ranking li { margin: 8px 0; }
+.ai-waterfall { margin-top: 16px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; overflow-x: auto; }
+.ai-waterfall svg { min-width: 720px; width: 100%; height: auto; display: block; }
+.ai-waterfall .ai-span { fill: #2b4a73; }
+.ai-waterfall .ai-span-critical { fill: var(--accent); }
+.ai-waterfall .ai-span-error { fill: var(--danger); }
+.ai-waterfall .ai-wf-grid { stroke: rgba(255,255,255,0.07); }
+.ai-waterfall text { fill: var(--muted); font-size: 12px; }
+.ai-waterfall .ai-wf-label { fill: var(--text); font-weight: 600; }
+.ai-tail { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 4px 16px; color: var(--muted); }
+
+/* remediation */
+.ai-rem-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
+.ai-rem-card { background: var(--card-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+.ai-rem-card h4 { margin: 0; }
+.ai-rem-card h5 { margin: 14px 0 6px; color: var(--muted); text-transform: uppercase; font-size: 0.78rem; letter-spacing: 0.06em; }
+.ai-rem-head { display: flex; justify-content: space-between; gap: 12px; align-items: start; flex-wrap: wrap; }
+.ai-rem-meta { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.ai-risk-fill.ok { background: var(--accent-2); }
+.ai-risk-fill.warn { background: var(--warn); }
+.ai-risk-fill.bad { background: var(--danger); }
+.ai-rem-buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.ai-rem-approved { border-color: var(--accent-2); }
+.ai-rem-rejected { border-color: var(--danger); opacity: 0.75; }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-step { transition: none; }
+  .ai-step-pending { transform: none; }
+}
+
+/* Wow-factor modules: war room, digital twin, self-healing, predictive, attack, carbon */
+.wow-section { border-color: #f472b6; }
+.btn-war { border-color: #f472b6; color: #f9a8d4; }
+.btn-war:hover { border-color: #f472b6; background: rgba(244,114,182,0.12); }
+.btn-war-big { font-size: 1.05rem; padding: 13px 26px; background: #f472b6; border-color: #f472b6; color: #3b0a22; }
+.wow-module { margin-top: 34px; padding-top: 26px; border-top: 1px solid var(--border); scroll-margin-top: 84px; }
+.wow-module > h3 { margin-top: 0; font-size: 1.3rem; }
+.wow-showpiece {
+  border: 1px solid #f472b6; border-radius: var(--radius); padding: 24px;
+  background: linear-gradient(160deg, rgba(244,114,182,0.10), var(--bg-2) 55%);
+  box-shadow: 0 0 32px rgba(244,114,182,0.14);
+}
+.wow-scrub { display: flex; align-items: center; gap: 14px; margin: 16px 0 4px; flex-wrap: wrap; }
+.wow-scrub label { font-weight: 700; color: var(--muted); font-size: 0.9rem; }
+.wow-scrub input[type="range"] { flex: 1 1 260px; width: auto; }
+.wow-scrub output { font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; min-width: 92px; }
+.wow-chart .wow-line-reactive { stroke: var(--warn); fill: none; stroke-width: 2.5; }
+.wow-chart .wow-line-predictive { stroke: var(--accent-2); fill: none; stroke-width: 2.5; }
+.wow-chart .wow-line-error { stroke: var(--danger); fill: none; stroke-width: 2.5; }
+.wow-chart .wow-line-p99 { stroke: var(--accent-2); fill: none; stroke-width: 2; stroke-dasharray: 6 4; }
+.wow-chart .wow-cursor { stroke: #f472b6; stroke-width: 2.5; }
+.wow-swatch-cursor { background: #f472b6; }
+.wow-swatch-reactive { background: var(--warn); }
+.wow-war-grid { align-items: start; }
+.wow-feed {
+  list-style: none; margin: 0; padding: 6px; display: grid; gap: 8px;
+  max-height: 520px; overflow-y: auto; background: var(--bg-2);
+  border: 1px solid var(--border); border-radius: var(--radius);
+}
+.wow-feed li {
+  border-left: 5px solid var(--stream-color, var(--accent)); background: var(--card);
+  border-radius: 0 10px 10px 0; padding: 9px 13px;
+}
+.wow-feed li.wow-feed-latest { outline: 1px solid var(--stream-color, var(--accent)); }
+.wow-feed p { margin: 3px 0 0; color: var(--muted); font-size: 0.9rem; }
+.wow-feed-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.wow-feed-time { color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums; }
+.wow-stream { font-size: 0.74rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: var(--stream-color, var(--accent)); }
+.wow-gauge { background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.wow-gauge svg { width: 100%; height: auto; display: block; }
+.wow-gauge .wow-gauge-track { stroke: var(--border); fill: none; stroke-width: 16; stroke-linecap: round; }
+.wow-gauge .wow-gauge-fill { fill: none; stroke-width: 16; stroke-linecap: round; transition: stroke-dashoffset 0.25s ease; }
+.wow-gauge text { fill: var(--text); text-anchor: middle; font-weight: 800; }
+.wow-gauge .wow-gauge-sub { fill: var(--muted); font-size: 12px; font-weight: 600; }
+.wow-canvas-wrap { background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; margin-top: 14px; }
+#wow-twin-canvas { width: 100%; height: auto; display: block; }
+.wow-node-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.wow-node-btn {
+  border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+  border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 0.87rem;
+  cursor: pointer; font-family: inherit;
+}
+.wow-node-btn:hover { border-color: var(--accent); color: var(--accent); }
+.wow-node-btn[aria-pressed="true"] { background: var(--accent); color: #04263b; border-color: var(--accent); }
+.wow-node-btn.wow-node-bad { border-color: var(--danger); color: var(--danger); }
+.wow-node-btn.wow-node-warn { border-color: var(--warn); color: var(--warn); }
+.wow-node-btn[aria-pressed="true"].wow-node-bad,
+.wow-node-btn[aria-pressed="true"].wow-node-warn { color: #04263b; }
+.wow-phases { list-style: none; display: flex; flex-wrap: wrap; gap: 10px; padding: 0; margin: 20px 0 14px; }
+.wow-phases li {
+  flex: 1 1 120px; text-align: center; padding: 11px 8px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--bg-2); color: var(--muted); font-weight: 800;
+  text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.85rem;
+}
+.wow-phases li.wow-phase-active { border-color: var(--accent); color: #04263b; background: var(--accent); }
+.wow-phases li.wow-phase-done { border-color: var(--accent-2); color: var(--accent-2); }
+.wow-events { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
+.wow-event {
+  background: var(--bg-2); border: 1px solid var(--border);
+  border-left: 5px solid var(--accent); border-radius: 0 10px 10px 0; padding: 12px 16px;
+}
+.wow-event p { margin: 5px 0 0; color: var(--muted); }
+.wow-event-head { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.wow-event-metric { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.wow-guardrails { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.wow-guardrails li { background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 15px; }
+.wow-guardrails p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+.wow-attack-graph { margin-top: 16px; background: var(--bg-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; overflow-x: auto; }
+.wow-attack-graph svg { min-width: 760px; width: 100%; height: auto; display: block; }
+.wow-attack-graph .wow-edge { stroke: #3b587f; stroke-width: 1.6; opacity: 0.75; }
+.wow-attack-graph .wow-edge-critical { stroke: var(--danger); }
+.wow-attack-graph .wow-edge-high { stroke: #fb923c; }
+.wow-attack-graph .wow-edge-blast { stroke: #f472b6; stroke-width: 3; opacity: 1; }
+.wow-attack-graph .wow-anode { fill: var(--card-2); stroke: var(--border); stroke-width: 2; cursor: pointer; }
+.wow-attack-graph .wow-anode-internet { stroke: var(--danger); }
+.wow-attack-graph .wow-anode-control { stroke: var(--accent); }
+.wow-attack-graph .wow-anode-identity { stroke: #c084fc; }
+.wow-attack-graph .wow-anode-data { stroke: var(--warn); }
+.wow-attack-graph .wow-anode-crown { stroke: #fbbf24; stroke-width: 4; fill: #3a2f10; }
+.wow-attack-graph .wow-anode-selected { stroke: #f472b6; stroke-width: 4; }
+.wow-attack-graph .wow-anode-blast { stroke: #f472b6; fill: rgba(244,114,182,0.22); }
+.wow-attack-graph text { fill: var(--text); text-anchor: middle; font-size: 12px; font-weight: 700; pointer-events: none; }
+.wow-attack-graph .wow-anode-sub { fill: var(--muted); font-size: 10.5px; font-weight: 600; }
+.wow-attack-graph g[tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.wow-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 18px 0; }
+.wow-card { background: var(--card-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+.wow-card h4 { margin: 0 0 6px; }
+.wow-card p { color: var(--muted); margin: 6px 0 0; font-size: 0.92rem; }
+.wow-card .wow-card-big { font-size: 1.25rem; font-weight: 800; color: var(--accent); }
+.wow-scatter-dot { fill: #64748b; stroke: var(--bg-2); stroke-width: 1.5; }
+.wow-scatter-pareto { fill: var(--accent-2); stroke: #fff; stroke-width: 1.5; }
+.wow-chart .wow-scatter-label { fill: var(--muted); font-size: 11px; }
+.wow-chart .wow-scatter-label-pareto { fill: var(--accent-2); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .wow-gauge .wow-gauge-fill { transition: none; }
+}

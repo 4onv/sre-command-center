@@ -1,21 +1,32 @@
-# AegisOps — SRE Command Center
+# AegisAI — Autonomous Multi-Agent SRE Platform
 
 An extremely complex, end-to-end DevOps/SRE platform you can actually run:
-a live interactive simulation of a production microservices platform, a
-FastAPI backend, Terraform for **Azure and AWS**, Bicep, Helm + Argo CD
-GitOps, policy-as-code, chaos engineering, Prometheus/Grafana observability,
+a live interactive simulation of a production microservices platform with
+an **AI layer** — a five-agent incident loop (Planner, Investigator,
+Remediator, Critic, Communicator) with guardrails, TF-IDF runbook RAG
+with citations, anomaly detection, forecasting and log mining — plus a
+FastAPI backend, an MCP-style tool server, a Kubernetes operator template,
+Terraform for **Azure and AWS**, Bicep, Helm + Argo CD GitOps,
+policy-as-code, chaos engineering, Prometheus/Grafana observability,
 dual CI/CD (GitHub Actions **and** Azure DevOps), ADRs, runbooks and a threat
 model — built by **Subhasis Nanda**, Multi-Cloud DevOps Engineer (Azure + AWS)
-/ SRE, AZ-400 certified, Bengaluru.
+/ SRE, AZ-400 certified, Bengaluru. (Originally AegisOps; rebranded AegisAI
+with the AI upgrade.)
 
 **Live demo:** https://subhasis0007.github.io/sre-command-center/
 
 > **Honesty note:** the live UI is hosted free on GitHub Pages and every
 > simulation runs locally in your browser with deterministic, unit-tested
-> logic. The Terraform/Bicep/Helm/Argo CD files are complete, deployable
+> logic. The AI is **simulated/local**: deterministic agent scenarios,
+> TF-IDF retrieval (not embeddings), classical statistics (z-score/EWMA,
+> Holt-Winters, Drain-style log mining) — no LLM is called and no live
+> telemetry is touched unless you bring your own API key. The
+> Terraform/Bicep/Helm/Argo CD/operator files are complete, deployable
 > templates for provisioning the same platform on AKS/EKS — they are **not**
 > currently provisioned in a paid cloud account. Cost figures are labelled
 > estimates from documented unit-price constants, not live cloud quotes.
+> See [docs/ai-architecture.md](docs/ai-architecture.md) for the full
+> design and limitations.
 
 ## Interactive modules (live UI)
 
@@ -37,11 +48,59 @@ All logic lives in pure functions (`calculators.js`, `platform.js`) shared by
 the UI and the test suite — no DOM code in the engine, no CDN, no tracking,
 works from `file://`.
 
+## AI modules (AegisAI layer)
+
+Seven AI modules in the live UI, mirrored by stdlib-only Python in
+`backend/agents.py` — same scenarios, same guardrails, unit-tested on
+both sides:
+
+| # | AI module | What it does |
+|---|-----------|--------------|
+| 1 | Multi-Agent Incident Commander | Planner → Investigator → Remediator → Critic → Communicator loop over 5 scenarios (DB connection exhaustion, bad deploy, AZ outage, memory leak, cert expiry), tool registry, full trace |
+| 2 | Runbook RAG Copilot | TF-IDF retrieval over 24 runbooks (14 in the Python mirror) with citations on every claim |
+| 3 | Anomaly Detection | Z-score + EWMA baselines, isolation-style scoring over metric series |
+| 4 | Capacity & SLO Forecasting | Holt-Winters-lite (level + trend + seasonality) forecasts |
+| 5 | Log Intelligence | Drain-style template mining: group log lines, surface new/rare error templates |
+| 6 | Blast Radius & Critical Path | Dependency-graph impact analysis grounding agent remediation decisions |
+| 7 | Guardrails, Evaluation & BYO-Key LLM | Autonomy levels (observe/suggest/supervised/autonomous), unsafe-action blocking, confidence gates, deterministic evaluation, optional bring-your-own-key LLM |
+
+Plus two non-UI AI surfaces:
+
+- **MCP-style server** (`backend/mcp_server.py`) — JSON-RPC 2.0 over stdio
+  following the Model Context Protocol shape (`initialize`, `tools/list`,
+  `tools/call`, `ping`) exposing `slo_error_budget`, `topology_health`,
+  `policy_evaluate`, `incident_run`, `runbook_search`, `anomaly_detect`.
+  Stdlib-only, written from scratch (not an official SDK), simulated data.
+- **Kubernetes operator template** (`operator/`) — kopf-style reconciler
+  for an `AegisPolicy` CRD with `Ready`/`Degraded` conditions, events and
+  least-privilege RBAC. Code-complete template, not running in a live
+  cluster.
+
+Design, guardrails, RAG/ML methods, evaluation and privacy:
+[docs/ai-architecture.md](docs/ai-architecture.md).
+
+## Live Digital Twin & War Room (`wow-engine.js`)
+
+Six showpiece modules on simulated telemetry (deterministic, seeded):
+
+| Module | What it does |
+|--------|--------------|
+| War Room | One-click synchronized incident replay: agent/chaos/log/trace/metric/comms streams, scrubber, health gauge |
+| Digital Twin | Animated canvas topology — traffic particles, health pulses, fault injection, graph-diffusion cascade, click any service for metrics |
+| Self-Healing Loop | Detect → diagnose → remediate → verify with verify-fail replan and guardrail-blocked actions |
+| Predictive Autoscaling | Forecast-driven pre-scaling vs reactive HPA: violations, replica-minutes, cost compared |
+| Attack Graph | 25 computed paths internet → crown-jewel DB, blast-radius explorer, greedy cut-set recommendations |
+| Carbon + Cost Optimizer | Azure/AWS region cost vs CO₂ Pareto frontier (carbon intensity figures are labelled estimates) |
+
 ## Platform depth in this repo
 
 - **`backend/`** — FastAPI service (`/healthz`, `/readyz`, topology, SLO,
   policy evaluation, chaos estimate, metrics summary), multi-stage non-root
-  Dockerfile with healthcheck, pytest suite.
+  Dockerfile with healthcheck, pytest suite; plus `agents.py` (multi-agent
+  orchestration, TF-IDF RAG, anomaly/forecast — stdlib only) and
+  `mcp_server.py` (MCP-style JSON-RPC tool server over stdio).
+- **`operator/`** — kopf-style Kubernetes operator template: `AegisPolicy`
+  CRD, least-privilege RBAC, hardened Deployment, pure-Python reconcile core.
 - **`infra/terraform/azure/`** — AKS (system + autoscaling user pools, 3 AZs,
   Azure CNI, workload identity, Container Insights), ACR, Key Vault,
   Log Analytics, APIM, `AcrPull` role assignment.
@@ -60,7 +119,8 @@ works from `file://`.
   (tests → GitHub Pages).
 - **`observability/`** — Prometheus burn-rate recording/alert rules,
   Grafana dashboard JSON (10 panels).
-- **`docs/`** — architecture (Mermaid), 5 runbooks mapped to alerts,
+- **`docs/`** — architecture (Mermaid), AI architecture (agents, RAG, ML,
+  MCP, operator, guardrails, evaluation), 5 runbooks mapped to alerts,
   3 ADRs (GitOps, multi-cloud, policy-as-code), STRIDE threat model,
   chaos game-day plan with abort criteria.
 
@@ -76,8 +136,31 @@ Key Vault / KMS (secrets) · Prometheus + Grafana (SLO/burn rate) · Log Analyti
 Kyverno policy gate · HPA autoscaling · NetworkPolicy default-deny
 ```
 
+```mermaid
+flowchart LR
+    subgraph AI["AegisAI layer - simulated/local"]
+        PL[Planner] --> IN[Investigator<br/>tools + TF-IDF RAG]
+        IN --> RE[Remediator] --> CR{Critic<br/>guardrails}
+        CR -->|allowed| EX[Execute - simulated]
+        CR -->|blocked / approval| HU[Human]
+        EX --> CO[Communicator<br/>status + postmortem]
+    end
+    subgraph Platform["SRE platform"]
+        GW[APIM / ALB] --> SVC[api-gateway / orders / payments]
+        SVC --> DB[(postgres-primary)]
+        ARGO[Argo CD GitOps] --> AKS[AKS / EKS]
+        PROM[Prometheus + Grafana] -.-> SVC
+        KY[Kyverno policy gate] -.-> AKS
+        OP[AegisPolicy operator<br/>template] -.-> AKS
+    end
+    MCP[MCP-style server<br/>tools over stdio] --> IN
+    IN -.->|read-only tools| PROM
+    CR -.->|policy rules| KY
+```
+
 See [docs/architecture.md](docs/architecture.md) for the full diagram,
 data flow, scaling model and failure-mode table.
+AI design: [docs/ai-architecture.md](docs/ai-architecture.md).
 
 ## Run locally
 
@@ -88,13 +171,24 @@ cd sre-command-center
 # Static UI (no build step)
 python3 -m http.server 8000        # http://localhost:8000
 
-# Unit tests — JS engine (Node 18+)
-node --test tests/*.test.mjs       # 38 tests
+# Unit tests — JS suites (Node 18+): calculators, platform, AI modules
+node --test tests/*.test.mjs
 
-# Backend API
+# Backend API + Python suites (API, agents, MCP)
 cd backend && pip install -r requirements.txt
 uvicorn main:app --reload          # http://localhost:8000/docs
-pytest -q                          # 10 tests
+pip install pytest httpx           # test-only deps
+pytest -q                          # backend/tests/: test_api, test_agents, test_mcp
+
+# MCP-style server (JSON-RPC 2.0 over stdio; one request per line)
+python3 mcp_server.py
+# {"jsonrpc":"2.0","id":1,"method":"tools/list"}
+# {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"incident_run","arguments":{"scenario_id":"bad-deploy"}}}
+
+# Kubernetes operator template (pure-Python demo, no cluster needed)
+cd ../operator && python3 aegis_operator.py
+# Real run: pip install kopf kubernetes && kubectl apply -f crd-aegispolicy.yaml -f rbac.yaml
+#           kopf run aegis_operator.py --namespace aegisai
 
 # Backend in Docker
 docker build -t aegisops-api backend/
@@ -129,12 +223,16 @@ the usual surprise line items; both are called out in the module READMEs.
 
 ```
 sre-command-center/
-├── index.html · styles.css          # AegisOps UI shell + theme
+├── index.html · styles.css          # AegisAI UI shell + theme
 ├── calculators.js · app.js          # SLO / rightsizing / pipeline / runbook
 ├── platform.js · platform-ui.js     # topology, chaos, HPA, GitOps, policy,
 │                                    #   multi-cloud cost, incident commander
-├── tests/                           # 38 Node tests (both engines)
-├── backend/                         # FastAPI + Dockerfile + pytest
+├── tests/                           # Node test suites (calculators,
+│                                    #   platform, AI modules)
+├── backend/                         # FastAPI + agents.py (multi-agent/
+│                                    #   RAG/ML) + mcp_server.py + pytest
+├── operator/                        # kopf-style AegisPolicy operator
+│                                    #   template (CRD, RBAC, Deployment)
 ├── infra/terraform/{azure,aws}/     # AKS/APIM/ACR/KV · EKS/ECR/VPC
 ├── infra/bicep/                     # Azure stack as Bicep
 ├── deploy/helm/aegisops/            # hardened Helm chart
@@ -142,8 +240,9 @@ sre-command-center/
 ├── pipelines/azure-pipelines.yml    # Azure DevOps delivery pipeline
 ├── .github/workflows/{ci,deploy}.yml
 ├── observability/                   # Prometheus rules + Grafana dashboard
-└── docs/                            # architecture, runbooks, ADRs,
-                                     #   threat model, chaos game days
+└── docs/                            # architecture, ai-architecture,
+                                     #   runbooks, ADRs, threat model,
+                                     #   chaos game days
 ```
 
 ## Author
