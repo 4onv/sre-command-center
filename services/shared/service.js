@@ -17,6 +17,8 @@
  * the controller can observe and remediate).
  */
 const http = require("node:http");
+const { log, requestId, tokenOk, RateLimiter, validateConfig, rules,
+        gracefulShutdown } = require("./hardening");
 
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
@@ -32,7 +34,7 @@ function sendJson(res, status, obj) {
 function readBody(req) {
   return new Promise((resolve) => {
     let data = "";
-    req.on("data", (c) => (data += c));
+    req.on("data", (c) => { data += c; if (data.length > 65536) req.destroy(); });
     req.on("end", () => {
       if (!data) return resolve({});
       try { resolve(JSON.parse(data)); } catch { resolve({}); }
@@ -44,6 +46,14 @@ function readBody(req) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function createService({ name, port, routes }) {
+  validateConfig(name, [["PORT", port, rules.port],
+    ["AEGIS_ADMIN_TOKEN", process.env.AEGIS_ADMIN_TOKEN || "", rules.token]]);
+  const adminToken = process.env.AEGIS_ADMIN_TOKEN || "";
+  if (!adminToken) log("error", name, "AEGIS_ADMIN_TOKEN unset: chaos/admin endpoints UNAUTHENTICATED (local dev only)");
+  const limiter = new RateLimiter({
+    capacity: Number(process.env.RATE_LIMIT_CAPACITY || 600),
+    refillPerSec: Number(process.env.RATE_LIMIT_REFILL_PER_SEC || 100) });
+  let shuttingDown = false;
   const startedAt = Date.now();
   const chaos = { latencyMs: 0, errorRate: 0, until: 0 };
   // metrics: key `${route}|${status}` -> count ; duration sum/count per route
@@ -104,13 +114,35 @@ function createService({ name, port, routes }) {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
     const t0 = Date.now();
+    const rid = requestId(req);
+    res.setHeader("x-request-id", rid);
+    res.on("finish", () => log("info", name, "request",
+      { requestId: rid, method: req.method, path, status: res.statusCode,
+        durationMs: Date.now() - t0 }));
     if (req.method === "OPTIONS") return sendJson(res, 204, {});
+    const rl = limiter.allow(req.socket.remoteAddress || "unknown");
+    if (!rl.ok) {
+      res.setHeader("retry-after", String(rl.retryAfterSec));
+      return sendJson(res, 429, { error: "rate_limited", requestId: rid });
+    }
+    const requireAdmin = () => {
+      if (tokenOk(req, adminToken)) return true;
+      log("error", name, "unauthorized admin attempt", { requestId: rid, path });
+      sendJson(res, 401, { error: "unauthorized", requestId: rid });
+      return false;
+    };
 
     // ---- platform endpoints (never chaos-affected) ----
-    if (path === "/health" || path === "/ready") {
+    if (path === "/live" || path === "/health" || path === "/ready") {
       chaosActive();
+      // Liveness = process alive (never fails on chaos/downstream,
+      // else k8s restart-loops a service we are trying to heal).
+      // Readiness = should receive traffic: false while draining.
+      if (path === "/ready" && shuttingDown) {
+        return sendJson(res, 503, { status: "draining", service: name, requestId: rid });
+      }
       return sendJson(res, 200, {
-        status: "ok", service: name,
+        status: "ok", service: name, requestId: rid,
         uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
         chaos: { latencyMs: chaos.latencyMs, errorRate: chaos.errorRate, active: chaosActive() },
       });
@@ -119,27 +151,27 @@ function createService({ name, port, routes }) {
       res.writeHead(200, { "content-type": "text/plain; version=0.0.4" });
       return res.end(metricsText());
     }
-    if (path === "/chaos" && req.method === "GET") {
+    if (path === "/chaos" && req.method === "GET") { if (!requireAdmin()) return;
       chaosActive();
       return sendJson(res, 200, { service: name, ...chaos, active: chaosActive() });
     }
-    if (path === "/chaos" && req.method === "POST") {
+    if (path === "/chaos" && req.method === "POST") { if (!requireAdmin()) return;
       const body = await readBody(req);
       chaos.latencyMs = Math.max(0, Math.min(10000, Number(body.latencyMs) || 0));
       chaos.errorRate = Math.max(0, Math.min(1, Number(body.errorRate) || 0));
       chaos.until = body.durationMs ? Date.now() + Number(body.durationMs) : 0;
-      console.log(`[${name}] chaos injected latency=${chaos.latencyMs}ms errorRate=${chaos.errorRate}`);
+      log("info", name, "chaos injected", { latencyMs: chaos.latencyMs, errorRate: chaos.errorRate, requestId: rid });
       return sendJson(res, 200, { service: name, ...chaos, active: chaosActive() });
     }
-    if (path === "/chaos/reset" && req.method === "POST") {
+    if (path === "/chaos/reset" && req.method === "POST") { if (!requireAdmin()) return;
       chaos.latencyMs = 0; chaos.errorRate = 0; chaos.until = 0;
-      console.log(`[${name}] chaos reset`);
+      log("info", name, "chaos reset", { requestId: rid });
       return sendJson(res, 200, { service: name, ...chaos, active: false });
     }
-    if (path === "/chaos/kill" && req.method === "POST") {
+    if (path === "/chaos/kill" && req.method === "POST") { if (!requireAdmin()) return;
       if (process.env.ALLOW_KILL === "0") return sendJson(res, 403, { error: "kill disabled" });
       sendJson(res, 200, { service: name, killing: true });
-      console.log(`[${name}] chaos kill: exiting process`);
+      log("error", name, "chaos kill: exiting process", { requestId: rid });
       setTimeout(() => process.exit(1), 100);
       return;
     }
@@ -169,11 +201,13 @@ function createService({ name, port, routes }) {
     }
   });
 
+  const drain = gracefulShutdown(server, { service: name,
+    onShutdown: () => { shuttingDown = true; } });
   return {
-    server, chaos, counters,
+    server, chaos, counters, shutdown: drain.shutdown,
     listen(p = port) {
       return new Promise((resolve) => server.listen(p, () => {
-        console.log(`[${name}] listening on :${server.address().port}`);
+        log("info", name, "listening", { port: server.address().port, auth: Boolean(adminToken) });
         resolve(server.address().port);
       }));
     },

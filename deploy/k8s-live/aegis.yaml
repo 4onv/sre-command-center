@@ -1,3 +1,5 @@
+# NOTE: Helm chart deploy/helm/aegisops-live is canonical (auth,
+# redis, network policy). This raw manifest is a reference copy.
 # Aegis live system on Kubernetes (plain manifests; Helm chart in
 # deploy/helm/aegisops-live is the parameterized equivalent).
 # Self-healing layers: liveness probes restart wedged pods, the
@@ -35,7 +37,7 @@ spec:
           ports: [{ containerPort: 8081 }]
           env: [{ name: PORT, value: "8081" }]
           readinessProbe: { httpGet: { path: /ready, port: 8081 }, periodSeconds: 5 }
-          livenessProbe: { httpGet: { path: /health, port: 8081 }, periodSeconds: 10, failureThreshold: 3 }
+          livenessProbe: { httpGet: { path: /live, port: 8081 }, periodSeconds: 10, failureThreshold: 3 }
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
@@ -64,7 +66,7 @@ spec:
           ports: [{ containerPort: 8082 }]
           env: [{ name: PORT, value: "8082" }]
           readinessProbe: { httpGet: { path: /ready, port: 8082 }, periodSeconds: 5 }
-          livenessProbe: { httpGet: { path: /health, port: 8082 }, periodSeconds: 10, failureThreshold: 3 }
+          livenessProbe: { httpGet: { path: /live, port: 8082 }, periodSeconds: 10, failureThreshold: 3 }
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
@@ -93,7 +95,7 @@ spec:
           ports: [{ containerPort: 8083 }]
           env: [{ name: PORT, value: "8083" }]
           readinessProbe: { httpGet: { path: /ready, port: 8083 }, periodSeconds: 5 }
-          livenessProbe: { httpGet: { path: /health, port: 8083 }, periodSeconds: 10, failureThreshold: 3 }
+          livenessProbe: { httpGet: { path: /live, port: 8083 }, periodSeconds: 10, failureThreshold: 3 }
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
@@ -124,8 +126,8 @@ spec:
             - { name: PORT, value: "8080" }
             - { name: SLO_POLL_MS, value: "1000" }
           envFrom: [{ configMapRef: { name: aegis-config } }]
-          readinessProbe: { httpGet: { path: /metrics, port: 8080 }, periodSeconds: 5 }
-          livenessProbe: { httpGet: { path: /metrics, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
+          readinessProbe: { httpGet: { path: /ready, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /live, port: 8080 }, periodSeconds: 10, failureThreshold: 3 }
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }
@@ -172,8 +174,8 @@ spec:
             - { name: POLL_MS, value: "1000" }
             - { name: REMEDIATE_DELAY_MS, value: "3000" }
           envFrom: [{ configMapRef: { name: aegis-config } }]
-          readinessProbe: { httpGet: { path: /health, port: 8084 }, periodSeconds: 5 }
-          livenessProbe: { httpGet: { path: /health, port: 8084 }, periodSeconds: 10, failureThreshold: 3 }
+          readinessProbe: { httpGet: { path: /ready, port: 8084 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /live, port: 8084 }, periodSeconds: 10, failureThreshold: 3 }
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: 500m, memory: 256Mi }

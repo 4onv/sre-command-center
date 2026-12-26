@@ -35,6 +35,7 @@ const env = {
   SLO_POLL_MS: "500", SLO_WINDOW_MS: "120000",
   ALERT_ERROR_RATIO: "0.05", ALERT_MIN_REQUESTS: "10",
   POLL_MS: "500", REMEDIATE_DELAY_MS: "2000",
+  AEGIS_ADMIN_TOKEN: "aegis-e2e-token-123456", ACTION_COOLDOWN_MS: "1000",
 };
 
 const children = new Map();
@@ -77,8 +78,12 @@ async function j(pathname, opts) {
   try { body = await res.json(); } catch {}
   return { status: res.status, body };
 }
+const AUTH = { authorization: "Bearer aegis-e2e-token-123456" };
 const post = (pathname, body = {}) => j(pathname, {
-  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  method: "POST",
+  headers: { "content-type": "application/json",
+             ...(pathname.startsWith("/chaos") ? AUTH : {}) },
+  body: JSON.stringify(body),
 });
 
 async function main() {
@@ -103,6 +108,11 @@ async function main() {
   const paySlo0 = slo0.body.services.find((s) => s.service === "payments");
   assert(paySlo0.requests >= 10 && paySlo0.availability === 1, `SLO baseline: ${paySlo0.requests} req, 100% available`);
 
+  const unauth = await j("/chaos/payments", { method: "POST",
+    headers: { "content-type": "application/json" }, body: '{"errorRate":1}' });
+  assert(unauth.status === 401, "unauthenticated chaos rejected 401");
+  const live = await j("/live"); const ready = await j("/ready");
+  assert(live.status === 200 && ready.status === 200, "gateway /live + /ready distinct probes");
   console.log("== 3. chaos: 100% errors into payments ==");
   const chaos = await post("/chaos/payments", { errorRate: 1 });
   assert(chaos.body.active === true, "chaos injected");

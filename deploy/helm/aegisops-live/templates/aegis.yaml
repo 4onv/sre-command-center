@@ -9,6 +9,54 @@ data:
   INVENTORY_URL: http://inventory:{{ .Values.services.inventory.port }}
   CONTROLLER_URL: http://controller:{{ .Values.services.controller.port }}
   GATEWAY_URL: http://gateway:{{ .Values.services.gateway.port }}
+  {{- if .Values.redis.enabled }}
+  REDIS_URL: redis://redis:6379
+  {{- end }}
+{{- if and (not .Values.auth.existingSecret) .Values.auth.adminToken }}
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: aegis-admin, labels: { app.kubernetes.io/part-of: aegis } }
+type: Opaque
+stringData:
+  admin-token: {{ .Values.auth.adminToken | quote }}
+{{- end }}
+{{- if .Values.redis.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, labels: { app: redis, app.kubernetes.io/part-of: aegis } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis, app.kubernetes.io/part-of: aegis } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: redis
+          image: {{ .Values.redis.image }}
+          args: ["--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: { exec: { command: ["redis-cli", "ping"] }, periodSeconds: 5 }
+          livenessProbe: { exec: { command: ["redis-cli", "ping"] }, periodSeconds: 10 }
+          resources: {{- toYaml .Values.redis.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: data, mountPath: /data }, { name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, labels: { app: redis } }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]
+{{- end }}
 {{- range $name, $svc := .Values.services }}
 ---
 apiVersion: apps/v1
@@ -24,12 +72,16 @@ spec:
   selector: { matchLabels: { app: {{ $name }} } }
   template:
     metadata:
-      labels: { app: {{ $name }} }
+      labels: { app: {{ $name }}, app.kubernetes.io/part-of: aegis }
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "{{ $svc.port }}"
         prometheus.io/path: /metrics
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: {{ $name }}
           image: {{ $.Values.image.repositoryPrefix }}/{{ $name }}:{{ $.Values.image.tag }}
@@ -41,6 +93,13 @@ spec:
             - { name: SLO_POLL_MS, value: {{ $.Values.slo.pollMs | quote }} }
             - { name: SLO_TARGET, value: {{ $.Values.slo.target | quote }} }
             {{- end }}
+            {{- if or $.Values.auth.existingSecret $.Values.auth.adminToken }}
+            - name: AEGIS_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.auth.existingSecret | default "aegis-admin" }}
+                  key: admin-token
+            {{- end }}
             {{- if eq $name "controller" }}
             - { name: POLL_MS, value: {{ $.Values.controller.pollMs | quote }} }
             - { name: REMEDIATE_DELAY_MS, value: {{ $.Values.controller.remediateDelayMs | quote }} }
@@ -49,10 +108,10 @@ spec:
             {{- end }}
           envFrom: [{ configMapRef: { name: aegis-config } }]
           readinessProbe:
-            httpGet: { path: {{ if eq $name "gateway" }}/metrics{{ else }}/ready{{ end }}, port: {{ $svc.port }} }
+            httpGet: { path: /ready, port: {{ $svc.port }} }
             periodSeconds: 5
           livenessProbe:
-            httpGet: { path: {{ if eq $name "gateway" }}/metrics{{ else }}/health{{ end }}, port: {{ $svc.port }} }
+            httpGet: { path: /live, port: {{ $svc.port }} }
             periodSeconds: 10
             failureThreshold: 3
           resources: {{- toYaml $.Values.resources | nindent 12 }}
@@ -61,6 +120,9 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - { name: tmp, emptyDir: {} }
 ---
 apiVersion: v1
 kind: Service
@@ -103,3 +165,21 @@ metadata: { name: gateway }
 spec:
   minAvailable: 1
   selector: { matchLabels: { app: gateway } }
+
+{{- if .Values.networkPolicy.enabled }}
+---
+# Default-deny + explicit allows: only gateway is reachable from
+# outside the namespace; services talk to each other + redis only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: aegis-default-deny }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/part-of: aegis } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/part-of: aegis } }
+    - to:
+        - podSelector: { matchLabels: { app: gateway } }
+      ports: [{ port: {{ .Values.services.gateway.port }} }]
+{{- end }}

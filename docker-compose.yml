@@ -13,6 +13,17 @@ x-service: &service
     dockerfile: services/Dockerfile
   restart: unless-stopped
   networks: [aegis]
+  # Hardening: non-root image user, read-only root FS, no privilege
+  # escalation, all caps dropped, bounded resources.
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 256m
+  cpus: 0.5
+  environment:
+    AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}"
+    REDIS_URL: redis://redis:6379
 
 services:
   orders:
@@ -23,7 +34,7 @@ services:
       args: { SERVICE: orders }
     image: aegisops/orders:1.0.0
     container_name: aegisops-orders
-    environment: { PORT: "8081" }
+    environment: { PORT: "8081", AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}", REDIS_URL: redis://redis:6379 }
     ports: ["8081:8081"]
 
   payments:
@@ -34,7 +45,7 @@ services:
       args: { SERVICE: payments }
     image: aegisops/payments:1.0.0
     container_name: aegisops-payments
-    environment: { PORT: "8082" }
+    environment: { PORT: "8082", AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}", REDIS_URL: redis://redis:6379 }
     ports: ["8082:8082"]
 
   inventory:
@@ -45,7 +56,7 @@ services:
       args: { SERVICE: inventory }
     image: aegisops/inventory:1.0.0
     container_name: aegisops-inventory
-    environment: { PORT: "8083" }
+    environment: { PORT: "8083", AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}", REDIS_URL: redis://redis:6379 }
     ports: ["8083:8083"]
 
   gateway:
@@ -63,8 +74,10 @@ services:
       INVENTORY_URL: http://inventory:8083
       CONTROLLER_URL: http://controller:8084
       SLO_POLL_MS: "1000"
+      AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}"
+      REDIS_URL: redis://redis:6379
     ports: ["8080:8080"]
-    depends_on: [orders, payments, inventory, controller]
+    depends_on: [orders, payments, inventory, controller, redis]
 
   controller:
     <<: *service
@@ -84,6 +97,8 @@ services:
       REMEDIATE_DELAY_MS: "3000"
       DOCKER_SOCKET: /var/run/docker.sock
       AUDIT_LOG: /tmp/aegis-audit.jsonl
+      AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}"
+      REDIS_URL: redis://redis:6379
     ports: ["8084:8084"]
     # Docker socket lets the controller restart containers for real.
     # Local/demo only: socket access is root-equivalent on the host.
@@ -92,6 +107,28 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on: [orders, payments, inventory]
+
+  redis:
+    # Shared state (SLO snapshots, idempotency, cooldowns) so
+    # gateway/controller can run multi-replica. Pinned tag.
+    image: redis:7.4-alpine
+    container_name: aegisops-redis
+    restart: unless-stopped
+    networks: [aegis]
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    cpus: 0.5
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
   prometheus:
     image: prom/prometheus:v3.0.1
@@ -124,7 +161,7 @@ services:
     networks: [aegis]
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-admin}"
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -147,3 +184,6 @@ services:
 networks:
   aegis:
     driver: bridge
+
+volumes:
+  redis-data:

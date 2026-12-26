@@ -16,6 +16,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { sendJson, readBody } = require("../shared/service");
 const { SloEngine } = require("../shared/slo");
+const { log, requestId, tokenOk, authHeaders, RateLimiter,
+        CircuitBreaker, validateConfig, rules, gracefulShutdown } = require("../shared/hardening");
+const { createState } = require("../shared/state");
 
 const SERVICES = {
   orders: process.env.ORDERS_URL || "http://localhost:8081",
@@ -24,6 +27,21 @@ const SERVICES = {
 };
 const CONTROLLER_URL = process.env.CONTROLLER_URL || "http://localhost:8084";
 const PORT = Number(process.env.PORT) || 8080;
+validateConfig("gateway", [["PORT", PORT, rules.port],
+  ["ORDERS_URL", SERVICES.orders, rules.url],
+  ["PAYMENTS_URL", SERVICES.payments, rules.url],
+  ["INVENTORY_URL", SERVICES.inventory, rules.url],
+  ["CONTROLLER_URL", CONTROLLER_URL, rules.url],
+  ["AEGIS_ADMIN_TOKEN", process.env.AEGIS_ADMIN_TOKEN || "", rules.token]]);
+const adminToken = process.env.AEGIS_ADMIN_TOKEN || "";
+if (!adminToken) log("error", "gateway", "AEGIS_ADMIN_TOKEN unset: chaos endpoints UNAUTHENTICATED (local dev only)");
+const limiter = new RateLimiter({ capacity: Number(process.env.RATE_LIMIT_CAPACITY || 1200),
+  refillPerSec: Number(process.env.RATE_LIMIT_REFILL_PER_SEC || 200) });
+const breakers = Object.fromEntries(Object.keys(SERVICES).map((n) => [n,
+  new CircuitBreaker({ failureThreshold: Number(process.env.CB_FAILURE_THRESHOLD || 5),
+    cooldownMs: Number(process.env.CB_COOLDOWN_MS || 10000) })]));
+const state = createState();
+let draining = false;
 const startedAt = Date.now();
 const counters = new Map();
 
@@ -72,12 +90,29 @@ function dashboardHtml() {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   const p = url.pathname;
+  const rid = requestId(req);
+  res.setHeader("x-request-id", rid);
+  const t0 = Date.now();
+  res.on("finish", () => log("info", "gateway", "request",
+    { requestId: rid, method: req.method, path: p, status: res.statusCode, durationMs: Date.now() - t0 }));
   if (req.method === "OPTIONS") return sendJson(res, 204, {});
+  const rl = limiter.allow(req.socket.remoteAddress || "unknown");
+  if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
+    return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
 
   try {
     if (p === "/" || p === "/dashboard") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       return res.end(dashboardHtml());
+    }
+    if (p === "/live") return sendJson(res, 200, { status: "ok", service: "gateway", requestId: rid });
+    if (p === "/ready") {
+      // Ready = can serve (not draining). Downstream degradation is
+      // reported via /health, not readiness, else one dead service
+      // removes every gateway replica from rotation.
+      return sendJson(res, draining ? 503 : 200,
+        { status: draining ? "draining" : "ok", service: "gateway",
+          stateBackend: state.kind, requestId: rid });
     }
     if (p === "/health") {
       const services = await serviceStatus();
@@ -109,14 +144,14 @@ const server = http.createServer(async (req, res) => {
         gateway: { up: true, uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) },
         services: await serviceStatus(),
         slo: slo.report(),
-        alerts: slo.alertReport(),
+        alerts: slo.alertReport(), circuitBreakers: Object.fromEntries(Object.entries(breakers).map(([n,b])=>[n,b.snapshot()])), stateBackend: state.kind,
       });
     }
     if (p === "/slo") return sendJson(res, 200, slo.report());
     if (p === "/alerts") return sendJson(res, 200, slo.alertReport());
     if (p === "/incidents") {
       try {
-        const { status, json } = await fetchJson(`${CONTROLLER_URL}/incidents`);
+        const { status, json } = await fetchJson(`${CONTROLLER_URL}/incidents`, { headers: authHeaders(adminToken) });
         return sendJson(res, status, json || { incidents: [] });
       } catch {
         return sendJson(res, 200, { incidents: [], controller: "unreachable" });
@@ -126,11 +161,16 @@ const server = http.createServer(async (req, res) => {
     // Chaos controls: POST /chaos/:service[/reset|/kill]
     const chaosMatch = p.match(/^\/chaos\/(orders|payments|inventory)(\/reset|\/kill)?$/);
     if (chaosMatch && req.method === "POST") {
+      if (!tokenOk(req, adminToken)) {
+        log("error", "gateway", "unauthorized chaos attempt", { requestId: rid, path: p });
+        return sendJson(res, 401, { error: "unauthorized", requestId: rid });
+      }
       const [, svc, action] = chaosMatch;
       const body = await readBody(req);
       try {
         const { status, json } = await fetchJson(`${SERVICES[svc]}/chaos${action || ""}`, {
-          method: "POST", headers: { "content-type": "application/json" },
+          method: "POST",
+          headers: { "content-type": "application/json", "x-request-id": rid, ...authHeaders(adminToken) },
           body: JSON.stringify(body),
         });
         return sendJson(res, status, json);
@@ -146,17 +186,27 @@ const server = http.createServer(async (req, res) => {
       // /api/orders -> /orders ; /api/orders/ord-1 -> /orders/ord-1
       const target = `${SERVICES[svc]}/${svc}${rest || ""}`;
       const body = req.method === "POST" ? await readBody(req) : undefined;
+      if (!breakers[svc].canRequest()) {
+        record(`/api/${svc}`, 503);
+        return sendJson(res, 503, { error: "circuit_open", service: svc, requestId: rid });
+      }
       try {
         const { status, json } = await fetchJson(target + url.search, {
           method: req.method,
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "x-request-id": rid },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
+        // Breaker trips on unreachable/timeout only. A downstream
+        // HTTP 500 is an SLO/burn-rate signal for the controller,
+        // not a reason to stop sending the traffic that proves
+        // recovery (that delayed healing in e2e).
+        breakers[svc].onSuccess();
         record(`/api/${svc}`, status);
         return sendJson(res, status, json ?? { error: "bad_downstream_response" });
       } catch {
+        breakers[svc].onFailure();
         record(`/api/${svc}`, 502);
-        return sendJson(res, 502, { error: "service_unreachable", service: svc });
+        return sendJson(res, 502, { error: "service_unreachable", service: svc, requestId: rid });
       }
     }
 
@@ -166,8 +216,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const drain = gracefulShutdown(server, { service: "gateway",
+  onShutdown: () => { draining = true; slo.stop(); } });
 if (require.main === module) {
   slo.start();
-  server.listen(PORT, () => console.log(`[gateway] listening on :${PORT}, dashboard at /dashboard`));
+  server.listen(PORT, () => log("info", "gateway", "listening",
+    { port: PORT, auth: Boolean(adminToken), stateBackend: state.kind }));
 }
-module.exports = { server, slo, SERVICES };
+module.exports = { server, slo, SERVICES, breakers, state, shutdown: drain.shutdown };

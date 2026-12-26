@@ -36,3 +36,21 @@ gatewayHpa:
 resources:
   requests: { cpu: 100m, memory: 128Mi }
   limits: { cpu: 500m, memory: 256Mi }
+
+# Admin/chaos auth. In production set existingSecret to a Secret with
+# key admin-token (e.g. from External Secrets / Sealed Secrets);
+# adminToken is for local/kind only and must be >=16 chars.
+auth:
+  adminToken: "aegis-dev-token-change-me"
+  existingSecret: ""
+
+# Shared state. Enable for multi-replica gateway/controller.
+redis:
+  enabled: true
+  image: redis:7.4-alpine
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 250m, memory: 192Mi }
+
+networkPolicy:
+  enabled: true

@@ -91,14 +91,24 @@ class SloEngine {
       requests += first.total;
       errors += first.errors;
     }
-    const errorRatio = requests > 0 ? errors / requests : 0;
+    // No/low traffic: availability is UNKNOWN, not 100%. Reporting
+    // 100% on zero requests hides outages and poisons burn-rate
+    // alerts (real-world SRE rule: insufficient data != healthy).
+    if (requests === 0) {
+      return { service: name, up, requests, errors,
+        availability: null, errorRatio: null, burnRate: null,
+        budgetRemainingPct: null, dataQuality: "no_traffic",
+        target: this.target, windowMs: this.windowMs };
+    }
+    const errorRatio = errors / requests;
     const allowed = 1 - this.target;
     const burnRate = allowed > 0 ? errorRatio / allowed : 0;
     return {
       service: name, up, requests, errors,
-      availability: requests > 0 ? 1 - errorRatio : 1,
+      availability: 1 - errorRatio,
       errorRatio, burnRate,
       budgetRemainingPct: Math.max(0, (1 - errorRatio / allowed) * 100),
+      dataQuality: requests < this.alertMin ? "low_traffic" : "ok",
       target: this.target, windowMs: this.windowMs,
     };
   }
