@@ -27,7 +27,12 @@ jobs:
         with: { node-version: "20" }
 
       - name: Unit tests (policy engine + SLO parsing)
-        run: node --test services/test/policy.test.mjs services/test/hardening.test.mjs
+        run: node --test services/test/policy.test.mjs services/test/hardening.test.mjs services/test/controller-safety.test.mjs
+
+      - name: Fail-closed evidence regressions
+        run: |
+          python3 tools/test_check_fresh_recovery.py
+          python3 tools/test_check_e2e_evidence.py
 
       - name: Local integration test (no Docker)
         run: node services/test/e2e-local.mjs
@@ -35,27 +40,38 @@ jobs:
       - name: Start full stack (services + Prometheus + Alertmanager + Grafana)
         run: docker compose up --build -d
 
-      - name: Wait for gateway health
+      - name: Validate Prometheus recording rules against healthy, error and missing samples
         run: |
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/observability:/etc/prometheus:ro" prom/prometheus:v3.0.1 \
+            test rules /etc/prometheus/recording-rules.test.yml
+
+      - name: Wait for gateway and shared state
+        run: |
+          docker compose exec -T redis redis-cli ping | grep -qx PONG
           for i in $(seq 1 30); do
-            curl -fs http://localhost:8080/health && exit 0
+            if curl -fs --max-time 10 http://localhost:8080/health && \
+               docker compose exec -T gateway node -e 'require("./services/shared/state").createState().healthy().then(ok => process.exit(ok ? 0 : 1))'; then
+              exit 0
+            fi
             sleep 2
           done
-          echo "gateway never became healthy"; docker compose ps; exit 1
+          echo "gateway or Redis never became healthy"; docker compose ps; exit 1
 
       - name: Smoke — order, payment, inventory
         run: |
-          curl -fs -X POST localhost:8080/api/orders -H 'content-type: application/json' \
+          curl --fail-with-body -sS --max-time 15 -X POST localhost:8080/api/orders -H 'content-type: application/json' \
             -d '{"sku":"SKU-100","qty":1,"customer":"ci"}'
-          curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+          curl --fail-with-body -sS --max-time 15 -X POST localhost:8080/api/payments -H 'content-type: application/json' \
             -d '{"amount":499,"currency":"INR"}'
-          curl -fs localhost:8080/api/inventory/SKU-100
+          curl --fail-with-body -sS --max-time 15 localhost:8080/api/inventory/SKU-100
 
       - name: Baseline load
         run: node tools/loadgen.mjs --url http://localhost:8080 --rps 20 --seconds 8
 
       - name: Inject 100% errors into payments + traffic
         run: |
+          curl -fs http://localhost:8080/incidents > "$RUNNER_TEMP/incidents-before-compose.json"
           curl -fs -X POST localhost:8080/chaos/payments -H 'content-type: application/json' -H 'Authorization: Bearer aegis-dev-token-change-me' \
             -d '{"errorRate":1}'
           node tools/loadgen.mjs --url http://localhost:8080 --rps 30 --seconds 6 || true
@@ -72,13 +88,18 @@ jobs:
 
       - name: Assert controller auto-remediated and verified recovery
         run: |
+          recovered=0
           for i in $(seq 1 30); do
-            if curl -fs localhost:8080/incidents | grep -q '"state":"resolved"'; then
-              echo "incident resolved"; break
+            if recovery=$(curl -fs localhost:8080/incidents | python3 tools/check-fresh-recovery.py "$RUNNER_TEMP/incidents-before-compose.json"); then
+              echo "$recovery"
+              recovered=1; break
             fi
             sleep 2
           done
           curl -fs localhost:8080/incidents
+          if [ "$recovered" != "1" ]; then
+            echo "FAIL: new payments fault was not resolved"; exit 1
+          fi
           # Payments must serve again and chaos must be cleared.
           curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
             -d '{"amount":100}'
@@ -90,23 +111,68 @@ jobs:
           assert not s["services"]["payments"]["chaos"]["active"], "chaos not cleared"
           print("recovery verified:", s["services"]["payments"])
           PY
+          printf '### Compose recovery (%s)\n- %s\n- Payments recovered and chaos cleared.\n' "$GITHUB_SHA" "$recovery" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Kill payments — assert restart-policy recovery
+      - name: Kill payments — prove restart-policy recovery
         run: |
-          curl -fs -X POST localhost:8080/chaos/payments/kill -H 'Authorization: Bearer aegis-dev-token-change-me' || true
+          set -euo pipefail
+          container_id=$(docker compose ps -q payments)
+          test -n "$container_id"
+          inspect_format='{"id":{{json .Id}},"restart_count":{{json .RestartCount}},"started_at":{{json .State.StartedAt}},"running":{{json .State.Running}}}'
+          docker inspect --format "$inspect_format" "$container_id" > "$RUNNER_TEMP/payments-before.json"
+          curl -fs --max-time 10 -X POST localhost:8080/chaos/payments/kill -H 'Authorization: Bearer aegis-dev-token-change-me' |
+            python3 -c 'import json,sys; r=json.load(sys.stdin); assert r.get("service")=="payments" and r.get("killing") is True'
+          restarted=0
           for i in $(seq 1 30); do
-            if curl -fs -X POST localhost:8080/api/payments -H 'content-type: application/json' \
-                 -d '{"amount":250}' >/dev/null 2>&1; then
-              echo "payments recovered after kill"; exit 0
+            if restart_evidence=$(docker inspect --format "$inspect_format" "$container_id" |
+                python3 tools/check-e2e-evidence.py restart "$RUNNER_TEMP/payments-before.json"); then
+              echo "$restart_evidence"
+              restarted=1; break
             fi
             sleep 2
           done
-          echo "payments never recovered after kill"; docker compose ps; exit 1
+          if [ "$restarted" != "1" ]; then
+            echo "FAIL: no actual payments restart"; docker compose ps; exit 1
+          fi
+          charged=0
+          for i in $(seq 1 30); do
+            if curl -fs --max-time 5 -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+                 -d '{"amount":250}' |
+                python3 -c 'import json,sys; r=json.load(sys.stdin); assert r.get("status")=="charged" and r.get("amount")==250'; then
+              echo "payments charged after verified restart"; charged=1; break
+            fi
+            sleep 2
+          done
+          if [ "$charged" != "1" ]; then
+            echo "payments never recovered after verified restart"; docker compose ps; exit 1
+          fi
+          printf -- '- %s\n- Synthetic charge succeeded after restart.\n' "$restart_evidence" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Prometheus recording rules evaluate
+      - name: Prometheus records a fresh payments burn-rate sample
         run: |
-          curl -fs 'http://localhost:9090/api/v1/query?query=aegis:burn_rate:5m' | head -c 500; echo
-          curl -fs http://localhost:9090/-/healthy
+          set -euo pipefail
+          # Keep actual successful synthetic payment traffic across more than
+          # two scrapes and two rule evaluations, including after the restart.
+          for i in $(seq 1 36); do
+            curl -fs --max-time 5 -X POST localhost:8080/api/payments -H 'content-type: application/json' \
+              -d '{"amount":1}' |
+              python3 -c 'import json,sys; assert json.load(sys.stdin).get("status")=="charged"'
+            sleep 1
+          done
+          since=$(date +%s)
+          for i in $(seq 1 30); do
+            if burn_evidence=$(python3 tools/check-e2e-evidence.py burn --since "$since"); then
+              echo "$burn_evidence"
+              printf -- '- %s\n' "$burn_evidence" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "FAIL: no fresh finite payments burn rate with live traffic"
+          curl -fs 'http://localhost:9090/api/v1/targets?state=active' || true
+          curl -fs 'http://localhost:9090/api/v1/rules' || true
+          docker compose logs --tail=40 prometheus
+          exit 1
 
       - name: Collect logs
         if: always()
@@ -160,13 +226,17 @@ jobs:
           # Single replica per service in kind: chaos state is per-pod,
           # so with 2 payments pods the fault lands on one pod while
           # traffic/metrics hit the other and assertions flake.
-          helm install aegis deploy/helm/aegisops-live -n aegisops \
-            --set image.pullPolicy=Never \
-            --set services.orders.replicas=1 \
-            --set services.payments.replicas=1 \
-            --set services.inventory.replicas=1 \
-            --set services.gateway.replicas=1 \
+          values=(
+            --set image.pullPolicy=Never
+            --set services.orders.replicas=1
+            --set services.payments.replicas=1
+            --set services.inventory.replicas=1
+            --set services.gateway.replicas=1
             --set gatewayHpa.enabled=false
+          )
+          helm template aegis deploy/helm/aegisops-live -n aegisops "${values[@]}" |
+            kubectl -n aegisops apply --dry-run=server --validate=strict -f -
+          helm install aegis deploy/helm/aegisops-live -n aegisops "${values[@]}"
           for d in gateway orders payments inventory controller redis; do
             if ! kubectl -n aegisops rollout status deploy/$d --timeout=180s; then
               echo "ROLLOUT FAILED: $d"
@@ -177,6 +247,7 @@ jobs:
             fi
           done
           kubectl -n aegisops get pods
+          kubectl -n aegisops exec deploy/redis -- redis-cli ping | grep -qx PONG
 
       - name: Smoke + chaos + recovery via port-forward
         run: |
@@ -189,6 +260,7 @@ jobs:
             curl -s -X POST localhost:18080/api/payments -H 'content-type: application/json' \
               -d '{"amount":100}' >/dev/null
           done
+          curl -fs localhost:18080/incidents > "$RUNNER_TEMP/incidents-before-kind.json"
           curl -fs -X POST localhost:18080/chaos/payments -H 'content-type: application/json' -H 'Authorization: Bearer aegis-dev-token-change-me' \
             -d '{"errorRate":1}'
           for i in $(seq 1 20); do
@@ -199,8 +271,8 @@ jobs:
           recovered=0
           for i in $(seq 1 45); do
             if curl -fs localhost:18080/alerts | grep -q '"service":"payments"' && \
-               curl -fs localhost:18080/incidents | grep -q '"state":"resolved"'; then
-              echo "alert + auto-recovery verified in kind"; recovered=1; break
+               recovery=$(curl -fs localhost:18080/incidents | python3 tools/check-fresh-recovery.py "$RUNNER_TEMP/incidents-before-kind.json"); then
+              echo "$recovery"; echo "alert + auto-recovery verified in kind"; recovered=1; break
             fi
             sleep 2
           done
@@ -215,6 +287,7 @@ jobs:
           curl -fs -X POST localhost:18080/api/payments -H 'content-type: application/json' \
             -d '{"amount":100}'
           echo "kind e2e passed"
+          printf '### kind recovery (%s)\n- %s\n- Synthetic charge succeeded after recovery.\n' "$GITHUB_SHA" "$recovery" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Collect kind logs
         if: always()

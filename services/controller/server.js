@@ -45,12 +45,24 @@ const SERVICES = {
 };
 const GATEWAY_URL = process.env.GATEWAY_URL || "http://localhost:8080";
 const PORT = Number(process.env.PORT) || 8084;
-const POLL_MS = Number(process.env.POLL_MS || 1000);
-const REMEDIATE_DELAY_MS = Number(process.env.REMEDIATE_DELAY_MS || 3000);
+function boundedInt(name, fallback, min, max) {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  }
+  return value;
+}
+const POLL_MS = boundedInt("POLL_MS", 1000, 10, 60000);
+const REMEDIATE_DELAY_MS = boundedInt("REMEDIATE_DELAY_MS", 3000, 1, 3600000);
+const VERIFY_INTERVAL_MS = boundedInt("VERIFY_INTERVAL_MS", 1000, 10, 60000);
+const VERIFY_TIMEOUT_MS = boundedInt("VERIFY_TIMEOUT_MS", 30000, VERIFY_INTERVAL_MS, 300000);
+const ACTION_COOLDOWN_MS = boundedInt("ACTION_COOLDOWN_MS", 30000, 0, 3600000);
+const VERIFY_SUCCESS_SAMPLES = 2;
 const DOCKER_SOCKET = process.env.DOCKER_SOCKET || "";
 const AUDIT_LOG = process.env.AUDIT_LOG || "";
 const POLICY_CONFIG = {
-  maxConcurrent: Number(process.env.MAX_CONCURRENT_REMEDIATIONS || 1),
+  maxConcurrent: boundedInt("MAX_CONCURRENT_REMEDIATIONS", 1, 1, 100),
+  maxActionsPerHour: boundedInt("MAX_ACTIONS_PER_HOUR", 5, 1, 100),
   freezeWindows: parseFreezeWindows(process.env.FREEZE_WINDOWS || ""),
 };
 validateConfig("controller", [["PORT", PORT, rules.port],
@@ -71,7 +83,6 @@ const elector = new LeaderElector(stateStore, {
 const idempotency = new IdempotencyStore();
 const auditWriter = new AuditWriter(AUDIT_LOG,
   { maxBytes: Number(process.env.AUDIT_MAX_BYTES || 5 * 1024 * 1024) });
-const ACTION_COOLDOWN_MS = Number(process.env.ACTION_COOLDOWN_MS || 30000);
 let draining = false;
 const startedAt = Date.now();
 
@@ -86,6 +97,9 @@ const incidentStore = new IncidentStore(stateStore, {
 });
 let auditHydratedForToken = null;
 const state = new Map();
+let tickRunning = false;
+let skippedTicks = 0;
+let verificationFailures = 0;
 
 function auditLog(event) {
   const entry = { ts: new Date().toISOString(), ...event,
@@ -147,6 +161,7 @@ function dockerRestart(container) {
       (res) => { res.resume(); res.on("end", () => resolve(res.statusCode < 300)); },
     );
     req.on("error", () => resolve(false));
+    req.setTimeout(5000, () => req.destroy());
     req.end();
   });
 }
@@ -160,88 +175,158 @@ function activeRemediations() {
   return [...state.values()].filter((s) => s.remediating).length;
 }
 
-async function verifyRecovery(name, base, incident) {
-  for (let i = 0; i < 30; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
+function harmfulHealth(health) {
+  return !health.up || !!(health.chaos &&
+    (health.chaos.errorRate >= 0.2 || health.chaos.latencyMs >= 1000));
+}
+function recoveredHealth(health) {
+  return health.up && !health.chaos?.active;
+}
+function resolveIncident(name, incident, explanation, extra = {}) {
+  if (incident.state === "resolved") return;
+  incident.state = "resolved";
+  incident.resolvedTs = new Date().toISOString();
+  log(incident, explanation);
+  auditLog({ type: "resolved", service: name, incident: incident.id, ...extra });
+}
+function clearState(st) {
+  st.badSince = null;
+  st.incident = null;
+  st.wasBad = false;
+  st.badReason = null;
+  st.healthySamples = 0;
+  st.retryAfter = 0;
+}
+
+async function verifyRecovery(name, base, incident, stillLeader) {
+  // Verification is observation-only. Any new mutation is a new action
+  // and must return to the policy gate (including flap and freeze checks).
+  const deadline = performance.now() + VERIFY_TIMEOUT_MS;
+  let consecutive = 0;
+  while (performance.now() < deadline) {
+    await new Promise((r) => setTimeout(r, Math.min(VERIFY_INTERVAL_MS, deadline - performance.now())));
     const h = await getHealth(base);
-    if (h.up && !h.chaos?.active) {
-      incident.state = "resolved";
-      incident.resolvedTs = new Date().toISOString();
-      log(incident, "verification probe passed (health ok, chaos cleared) — incident resolved");
-      auditLog({ type: "resolved", service: name, incident: incident.id });
+    if (!stillLeader()) return false;
+    consecutive = recoveredHealth(h) ? consecutive + 1 : 0;
+    if (consecutive >= VERIFY_SUCCESS_SAMPLES) {
+      resolveIncident(name, incident, "verification passed (two consecutive healthy probes, chaos cleared) — incident resolved");
       return true;
     }
-    if (h.up && h.chaos?.active) {
-      try {
-        const r = await fetch(`${base}/chaos/reset`, { method: "POST",
-          headers: { ...authHeaders(adminToken), ...fenceHeaders() },
-          signal: AbortSignal.timeout(2000) });
-        if (r.status === 409) {
-          log(incident, "chaos/reset rejected 409 stale fencing token — this replica is no longer leader, standing down");
-          return false;
-        }
-      } catch {}
-    }
   }
-  log(incident, "verification timed out after 30s — will keep retrying");
   return false;
 }
 
-async function remediate(name, base, incident, health, decision) {
-  const st = state.get(name);
-  // Fencing: re-check leadership at action time, not just tick time.
-  if (!elector.isLeader()) {
-    slog("error", "controller", "remediation aborted: not leader",
-      { service: name, incident: incident.id });
-    return;
+function deferAttempt(st, incident, stateName, reason) {
+  incident.state = stateName;
+  st.retryAfter = Date.now() + Math.max(100, Math.min(ACTION_COOLDOWN_MS, 1000));
+  if (incident.lastPolicyDecision !== stateName) {
+    incident.lastPolicyDecision = stateName;
+    log(incident, reason);
+    auditLog({ type: "policy", service: incident.service, incident: incident.id,
+               action: stateName, reason });
   }
+}
+
+async function remediate(name, base, incident, decision) {
+  const st = state.get(name);
+  st.remediating = true; // reserve slot BEFORE shared-state or network awaits
+  st.healthySamples = 0;
+  const fence = elector.fencingToken;
+  const stillLeader = () => !draining && elector.isLeader() && elector.fencingToken === fence;
   const traceCtx = { traceId: require("node:crypto").randomBytes(16).toString("hex"),
     spanId: require("node:crypto").randomBytes(8).toString("hex"),
     parentSpanId: null, sampled: true };
   const span = startSpan("controller", `remediate ${name}`, traceCtx,
-    { incident: incident.id, action: decision.action,
-      fencingToken: elector.fencingToken });
-  // Idempotency: same incident+action executes once, however many
-  // ticks/replicas/replays ask. Cooldown persists in shared state
-  // so a controller restart cannot immediately re-act (flap guard).
-  const idemKey = `aegis:action:${incident.id}:${decision.action}`;
-  if (!idempotency.claim(idemKey).fresh) {
-    slog("info", "controller", "duplicate action suppressed (idempotency)", { service: name, incident: incident.id });
-    return;
-  }
-  const cooldownKey = `aegis:cooldown:${name}`;
-  const last = Number((await stateStore.get(cooldownKey)) || 0);
-  if (last && Date.now() - last < ACTION_COOLDOWN_MS && decision.action !== "restart") {
-    slog("info", "controller", "action in cooldown, deferring", { service: name, incident: incident.id });
-    return;
-  }
-  await stateStore.set(cooldownKey, Date.now(), { ttlMs: ACTION_COOLDOWN_MS * 4 });
-  st.remediating = true;
-  auditLog({ type: "action", service: name, incident: incident.id,
-             action: decision.action, reason: decision.reason });
+    { incident: incident.id, action: decision.action, fencingToken: fence });
+  let idemKey = null;
+  let actionStarted = false;
   try {
+    if (!stillLeader()) {
+      return;
+    }
+    // Shared-state adapter normally falls back to memory on Redis errors.
+    // Fail closed for mutation coordination instead of double-dispatching
+    // from isolated fallback maps. The normal local lab uses MemoryState.
+    if (stateStore.kind === "redis" && !(await stateStore.healthy())) {
+      deferAttempt(st, incident, "deferred_state", "shared cooldown state unavailable; no automated mutation");
+      return;
+    }
+    if (ACTION_COOLDOWN_MS > 0) {
+      // Atomic per-service cooldown reservation; includes restart actions.
+      // A denied cooldown does not consume the idempotency key/action budget.
+      const admitted = await stateStore.set(`aegis:cooldown:${name}`, Date.now(),
+        { ttlMs: ACTION_COOLDOWN_MS, nx: true });
+      if (stateStore.kind === "redis" && stateStore.degraded) {
+        deferAttempt(st, incident, "deferred_state", "shared cooldown state degraded; no automated mutation");
+        return;
+      }
+      if (!admitted) {
+        deferAttempt(st, incident, "deferred_cooldown", "shared action cooldown active; deferring without mutation");
+        return;
+      }
+    }
+    // Health can change while acquiring the cooldown. Re-check before I/O;
+    // if the fault changed category, return to policy instead of using a stale action.
+    const health = await getHealth(base);
+    if (!stillLeader()) return;
+    if (!harmfulHealth(health) || (decision.action === "restart") !== !health.up) {
+      deferAttempt(st, incident, "deferred_recheck", "health or shutdown state changed; re-evaluate before mutation");
+      return;
+    }
+    const attempt = (incident.attempts || 0) + 1;
+    idemKey = `aegis:action:${incident.id}:${attempt}:${decision.action}`;
+    if (!idempotency.claim(idemKey).fresh) {
+      deferAttempt(st, incident, "deferred_duplicate", "duplicate attempt suppressed");
+      return;
+    }
+    incident.attempts = attempt;
+    incident.lastPolicyDecision = null;
+    incident.state = "remediating";
+    auditLog({ type: "action", service: name, incident: incident.id, action: decision.action, reason: decision.reason });
+    await incidentStore.flush();
+    if (!stillLeader()) return;
+    actionStarted = true;
     log(incident, `policy decision: ${decision.action} — ${decision.reason}`);
     if (decision.action === "reset_fault" || decision.action === "rollback") {
       try {
-        const r = await fetch(`${base}/chaos/reset`, { method: "POST",
-          headers: { ...authHeaders(adminToken), ...fenceHeaders(),
-                     ...traceHeaders(childContext(traceCtx)) },
-          signal: AbortSignal.timeout(2000) });
-        log(incident, r.status === 409
-          ? "fault reset REJECTED 409 stale fencing token — ex-leader, action not executed downstream"
-          : "fault reset sent (config rollback)");
-      } catch { log(incident, "fault reset failed; verification will retry"); }
+        const response = await fetch(`${base}/chaos/reset`, { method: "POST", headers: { ...authHeaders(adminToken), ...fenceHeaders(), ...traceHeaders(childContext(traceCtx)) }, signal: AbortSignal.timeout(2000) });
+        if (!stillLeader() || response.status === 409) return;
+        log(incident, response.ok ? "fault reset sent (config rollback)" : `fault reset rejected (HTTP ${response.status})`);
+      } catch { log(incident, "fault reset failed; verification is read-only"); }
     }
-    if (decision.action === "restart" || decision.action === "rollback") {
+    if ((decision.action === "restart" || decision.action === "rollback") && stillLeader()) {
       const container = process.env[`CONTAINER_${name.toUpperCase()}`] || `aegisops-${name}`;
       const restarted = await dockerRestart(container);
       log(incident, restarted
         ? `docker restart issued for container ${container}`
         : "no docker socket; relying on compose restart policy / k8s liveness probe");
+    } else if (decision.action === "restart" || decision.action === "rollback") {
+      log(incident, "leadership changed after admission; skipped restart");
     }
-    if (await verifyRecovery(name, base, incident)) {
-      st.badSince = null; st.incident = null;
+    const verified = await verifyRecovery(name, base, incident, stillLeader);
+    if (!stillLeader()) return;
+    if (verified) {
       idempotency.complete(idemKey, "resolved");
+      clearState(st);
+    } else {
+      incident.state = "verification_failed";
+      verificationFailures++;
+      st.retryAfter = Date.now() + ACTION_COOLDOWN_MS;
+      idempotency.complete(idemKey, "verification_failed");
+      log(incident, "verification timed out; no extra mutation, any retry requires a new policy decision");
+      auditLog({ type: "verification_failed", service: name, incident: incident.id });
+    }
+  } catch {
+    if (!stillLeader()) return;
+    if (!actionStarted) {
+      deferAttempt(st, incident, "deferred_state", "coordination failed; no automated mutation");
+    } else {
+      incident.state = "verification_failed";
+      verificationFailures++;
+      st.retryAfter = Date.now() + ACTION_COOLDOWN_MS;
+      if (idemKey) idempotency.complete(idemKey, "verification_failed");
+      log(incident, "remediation failed; retry requires a new policy decision");
+      auditLog({ type: "verification_failed", service: name, incident: incident.id });
     }
   } finally { st.remediating = false; span.end(incident.state === "resolved" ? "ok" : "error"); }
 }
@@ -258,42 +343,64 @@ async function openIncident(name, reason) {
   return incident;
 }
 
-async function tick() {
-  if (!elector.isLeader()) return; // follower: reads only, no actions
-  if (auditHydratedForToken !== elector.fencingToken) {
-    // New leader: inherit prior leader's audit/incidents before
-    // acting, so flap damping counts actions we did not take.
-    auditHydratedForToken = elector.fencingToken;
-    await refreshFromStore().catch(() => {});
+async function observeHealthy(name, st, health) {
+  if (st.remediating) return; // verification owns the active incident
+  if (!st.wasBad && !st.incident) return;
+  if (!recoveredHealth(health)) {
+    st.healthySamples = 0;
+    return;
+  }
+  st.healthySamples++;
+  if (st.healthySamples < VERIFY_SUCCESS_SAMPLES) return;
+  if (!st.incident && st.wasBad) {
+    st.incident = await openIncident(name, `${st.badReason || "service_down"}_transient`);
+  }
+  if (st.incident && st.incident.state !== "resolved") {
+    resolveIncident(name, st.incident, "recovered without another automated action (two healthy probes)",
+                    { selfRecovered: true });
+  }
+  clearState(st);
+}
+
+async function runTick() {
+  const token = elector.fencingToken;
+  const stillLeader = () => !draining && elector.isLeader() && elector.fencingToken === token;
+  if (auditHydratedForToken !== token) {
+    await refreshFromStore();
+    if (!stillLeader()) return;
+    auditHydratedForToken = token;
   }
   for (const [name, base] of Object.entries(SERVICES)) {
-    if (!state.has(name)) state.set(name, { badSince: null, incident: null, remediating: false, wasBad: false });
+    if (!stillLeader()) return;
+    if (!state.has(name)) state.set(name, {
+      badSince: null, incident: null, remediating: false, wasBad: false,
+      healthySamples: 0, retryAfter: 0, badReason: null,
+    });
     const st = state.get(name);
-    const health = await getHealth(base);
-    const harmful = health.up && health.chaos &&
-      (health.chaos.errorRate >= 0.2 || health.chaos.latencyMs >= 1000);
-    const bad = !health.up || harmful;
-
-    if (!bad) {
-      // Transient outage that self-recovered: still audit it.
-      if (st.wasBad && !st.incident) {
-        const incident = await openIncident(name, "service_down_transient");
-        incident.state = "resolved";
-        incident.resolvedTs = new Date().toISOString();
-        log(incident, "recovered before remediation delay (restart policy / liveness) — verified healthy, no action needed");
-        auditLog({ type: "resolved", service: name, incident: incident.id, transient: true });
-      }
-      st.badSince = null; st.wasBad = false;
+    // Do not compete with an ongoing action or close its incident from a poll.
+    if (st.remediating) continue;
+    let health = await getHealth(base);
+    if (!stillLeader()) return;
+    if (!harmfulHealth(health)) {
+      await observeHealthy(name, st, health);
       continue;
     }
+    st.healthySamples = 0;
+    if (!st.wasBad) st.badReason = health.up ? "harmful_fault" : "service_down";
     st.wasBad = true;
     if (!st.badSince) st.badSince = Date.now();
-    if (st.remediating) continue;
-    if (Date.now() - st.badSince < REMEDIATE_DELAY_MS) continue;
-
+    if (Date.now() - st.badSince < REMEDIATE_DELAY_MS || Date.now() < st.retryAfter) continue;
+    const budget = await budgetFor(name);
+    // Budget lookup can be slow; never act on a stale health sample.
+    health = await getHealth(base);
+    if (!stillLeader()) return;
+    if (!harmfulHealth(health)) {
+      await observeHealthy(name, st, health);
+      continue;
+    }
     const decision = evaluatePolicy({
       up: health.up, chaos: health.chaos,
-      budgetRemainingPct: await budgetFor(name),
+      budgetRemainingPct: budget,
       activeRemediations: activeRemediations(),
       fleetSize: Object.keys(SERVICES).length,
       actionsLastHour: actionsLastHour(name),
@@ -305,9 +412,10 @@ async function tick() {
       if (!st.incident || st.incident.state === "resolved") {
         st.incident = await openIncident(name, health.up ? "harmful_fault" : "service_down");
       }
-      if (!st.incident.policyNoted) {
-        st.incident.policyNoted = true;
-        st.incident.state = decision.action === "page_human" ? "paged_human" : "deferred_freeze";
+      const policyKey = `${decision.action}:${decision.reason}`;
+      st.incident.state = decision.action === "page_human" ? "paged_human" : "deferred_freeze";
+      if (st.incident.lastPolicyDecision !== policyKey) {
+        st.incident.lastPolicyDecision = policyKey;
         log(st.incident, `policy decision: ${decision.action} — ${decision.reason}`);
         auditLog({ type: "policy", service: name, incident: st.incident.id,
                    action: decision.action, reason: decision.reason });
@@ -318,8 +426,24 @@ async function tick() {
     if (!st.incident || st.incident.state === "resolved") {
       st.incident = await openIncident(name, health.up ? "harmful_fault" : "service_down");
     }
-    st.incident.state = "remediating";
-    remediate(name, base, st.incident, health, decision);
+    // Slot is reserved synchronously by remediate before it awaits I/O.
+    if (!stillLeader()) return;
+    void remediate(name, base, st.incident, decision);
+  }
+}
+
+async function tick() {
+  if (draining || !elector.isLeader()) return false;
+  if (tickRunning) { skippedTicks++; return false; }
+  tickRunning = true;
+  try {
+    await runTick();
+    return true;
+  } catch {
+    if (elector.isLeader()) auditLog({ type: "controller_error", reason: "poll failed; next tick will retry" });
+    return false;
+  } finally {
+    tickRunning = false;
   }
 }
 
@@ -336,7 +460,7 @@ function postmortem(incident) {
     ``, `## Detection / remediation`,
     `Detected by controller health + chaos polling and SLO burn-rate`,
     `alerting; remediated under policy (blast radius, freeze windows,`,
-    `error budget, flap damping); recovery verified by health probe.`,
+    `error budget, flap damping); recovery verified by consecutive healthy probes; verification is read-only.`,
     ``, `## Follow-ups`,
     `- [ ] Confirm root cause (chaos drill vs real fault)`,
     `- [ ] Check error budget impact for ${incident.service}`,
@@ -380,6 +504,12 @@ const server = http.createServer(async (req, res) => {
       `# HELP aegis_remediation_actions_total Automated actions taken.\n` +
       `# TYPE aegis_remediation_actions_total counter\n` +
       `aegis_remediation_actions_total ${audit.filter((a) => a.type === "action").length}\n` +
+      `# HELP aegis_controller_skipped_ticks_total counter\n` +
+      `# TYPE aegis_controller_skipped_ticks_total counter\naegis_controller_skipped_ticks_total ${skippedTicks}\n` +
+      `# HELP aegis_verification_failures_total counter\n` +
+      `# TYPE aegis_verification_failures_total counter\naegis_verification_failures_total ${verificationFailures}\n` +
+      `# HELP aegis_active_remediations gauge\n` +
+      `# TYPE aegis_active_remediations gauge\naegis_active_remediations ${activeRemediations()}\n` +
       `# HELP aegis_leader 1 when this replica holds the remediation lease.\n` +
       `# TYPE aegis_leader gauge\naegis_leader ${elector.isLeader() ? 1 : 0}\n`);
   }
@@ -421,12 +551,12 @@ const server = http.createServer(async (req, res) => {
 const drain = gracefulShutdown(server, { service: "controller",
   onShutdown: async () => { draining = true; await incidentStore.flush(); await elector.stop(); } });
 if (require.main === module) {
-  server.listen(PORT, () => slog("info", "controller", "listening",
+  server.listen(PORT, ...(process.env.AEGIS_BIND_HOST ? [process.env.AEGIS_BIND_HOST] : []), () => slog("info", "controller", "listening",
     { port: PORT, watching: Object.keys(SERVICES), auth: Boolean(adminToken),
       stateBackend: stateStore.kind }));
   elector.start().then(() => slog("info", "controller", "leader election started",
     elector.snapshot()));
-  setInterval(tick, POLL_MS);
+  setInterval(() => { void tick(); }, POLL_MS);
 }
 module.exports = { server, incidents, audit, tick, stateStore, elector,
   incidentStore, refreshFromStore, shutdown: drain.shutdown };

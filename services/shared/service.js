@@ -246,7 +246,7 @@ function createService({ name, port, routes }) {
   return {
     server, chaos, counters, shutdown: drain.shutdown,
     listen(p = port) {
-      return new Promise((resolve) => server.listen(p, () => {
+      return new Promise((resolve) => server.listen(p, ...(process.env.AEGIS_BIND_HOST ? [process.env.AEGIS_BIND_HOST] : []), () => {
         log("info", name, "listening", { port: server.address().port, auth: Boolean(adminToken) });
         resolve(server.address().port);
       }));

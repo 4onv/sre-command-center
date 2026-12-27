@@ -43,6 +43,8 @@ services:
     container_name: aegisops-orders
     environment: { PORT: "8081", AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}", REDIS_URL: redis://redis:6379 }
     ports: ["8081:8081"]
+    depends_on:
+      redis: { condition: service_healthy }
 
   payments:
     <<: *service
@@ -54,6 +56,8 @@ services:
     container_name: aegisops-payments
     environment: { PORT: "8082", AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}", REDIS_URL: redis://redis:6379 }
     ports: ["8082:8082"]
+    depends_on:
+      redis: { condition: service_healthy }
 
   inventory:
     <<: *service
@@ -65,6 +69,8 @@ services:
     container_name: aegisops-inventory
     environment: { PORT: "8083", AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-aegis-dev-token-change-me}", REDIS_URL: redis://redis:6379 }
     ports: ["8083:8083"]
+    depends_on:
+      redis: { condition: service_healthy }
 
   gateway:
     <<: *service
@@ -85,7 +91,12 @@ services:
       REDIS_URL: redis://redis:6379
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
     ports: ["8080:8080"]
-    depends_on: [orders, payments, inventory, controller, redis]
+    depends_on:
+      orders: { condition: service_started }
+      payments: { condition: service_started }
+      inventory: { condition: service_started }
+      controller: { condition: service_started }
+      redis: { condition: service_healthy }
 
   controller:
     <<: *service
@@ -114,12 +125,19 @@ services:
     # API access (see deploy/k8s-live, deploy/rollouts).
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-    depends_on: [orders, payments, inventory]
+    depends_on:
+      orders: { condition: service_started }
+      payments: { condition: service_started }
+      inventory: { condition: service_started }
+      redis: { condition: service_healthy }
 
   redis:
     # Shared state (SLO snapshots, idempotency, cooldowns) so
     # gateway/controller can run multi-replica. Pinned tag.
     image: redis:7.4-alpine
+    # Start directly as the image's Redis user: its root entrypoint
+    # otherwise needs CAP_CHOWN/SETUID/SETGID that we deliberately drop.
+    user: "999:1000"
     container_name: aegisops-redis
     restart: unless-stopped
     networks: [aegis]

@@ -100,3 +100,45 @@ test("SLO: low traffic flagged, alert needs min requests", () => {
   e.evaluate("payments");
   assert.equal(e.firing.size, 0);
 });
+
+test("SLO: a real metrics scrape counts post-restart requests and errors together", async (t) => {
+  const http = await import("node:http");
+  const cases = [
+    { name: "total reset and error count increases", before: [100, 0, 1000], next: [110, 0, 1001], reset: [15, 15, 1], requests: 25, errors: 15 },
+    { name: "both counters reset", before: [100, 20, 1000], next: [110, 20, 1001], reset: [15, 15, 1], requests: 25, errors: 15 },
+    { name: "uptime reset even when counters are larger", before: [100, 2, 1000], next: [110, 2, 1001], reset: [120, 12, 1], requests: 130, errors: 12 },
+    { name: "counter reset without uptime metric", before: [100, 0, 1000], next: [110, 0, 1001], reset: [15, 15, null], requests: 25, errors: 15 },
+    { name: "discontinuous aggregate error delta", before: [100, 0, 1000], next: [110, 0, 1001], reset: [120, 20, 1002], requests: 130, errors: 20 },
+    { name: "normal monotonic counters", before: [100, 2, 1000], next: [110, 3, 1001], reset: [120, 5, 1002], requests: 20, errors: 3 },
+  ];
+  for (const c of cases) await t.test(c.name, async () => {
+    let metrics = c.before;
+    const server = http.createServer((_req, res) => {
+      const [total, errors, uptime] = metrics;
+      res.end([
+        ...(uptime === null ? [] : ['aegis_uptime_seconds{service="payments"} ' + uptime]),
+        'http_requests_total{service="payments",route="POST /payments",status="200"} ' + (total - errors),
+        'http_requests_total{service="payments",route="POST /payments",status="500"} ' + errors,
+      ].join("\n") + "\n");
+    });
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const engine = new SloEngine({ payments: "http://127.0.0.1:" + server.address().port }, {
+        windowMs: 300000, alertMin: 10,
+      });
+      await engine.pollOnce();
+      metrics = c.next;
+      await engine.pollOnce();
+      metrics = c.reset;
+      await engine.pollOnce();
+      const s = engine.stats("payments");
+      assert.equal(s.requests, c.requests);
+      assert.equal(s.errors, c.errors);
+      assert.equal(s.errorRatio, c.errors / c.requests);
+      assert.ok(s.availability >= 0 && s.availability <= 1);
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
+});

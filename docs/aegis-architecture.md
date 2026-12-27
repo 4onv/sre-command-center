@@ -192,3 +192,25 @@ Components (all real, zero-dependency Node services):
 - Verification probes: "action taken" ≠ "recovered"; incidents close
   on evidence.
 - Audit-first automation: every automated decision reconstructable.
+
+### Remediation storm guard
+
+The controller admits one policy polling pass at a time and reserves the
+remediation slot before asynchronous coordination. A slow SLO query cannot
+cause overlapping decision passes. The shared cooldown is acquired atomically
+before claiming an attempt; a denied cooldown does not consume the retry.
+Configured Redis failure defers mutation rather than trusting isolated fallback
+state. Fenced reset requests still carry the controller lease token.
+
+Verification only reads health; two consecutive healthy observations are
+required to resolve the incident. A failed verification returns through policy
+before any new mutation. Per-service hourly action policy is configurable
+with `MAX_ACTIONS_PER_HOUR` (default 5); the existing shared audit retention
+must cover the action history. `VERIFY_INTERVAL_MS` (default 1000),
+`VERIFY_TIMEOUT_MS` (default 30000), and `ACTION_COOLDOWN_MS` (default 30000)
+bound retries. An operator recovery can resolve a paged or deferred incident
+without another write.
+
+The new `aegis_controller_skipped_ticks_total`,
+`aegis_verification_failures_total`, and `aegis_active_remediations`
+metrics expose local controller saturation and verification outcomes.
