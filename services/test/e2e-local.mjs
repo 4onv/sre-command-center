@@ -23,15 +23,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PORTS = { gateway: 18080, orders: 18081, payments: 18082, inventory: 18083, controller: 18084 };
-const GW = `http://localhost:${PORTS.gateway}`;
+// Dedicated test-only ports: the public sandbox uses 18080–18084.
+// Node test discovery can execute both suites simultaneously.
+const PORTS = { gateway: 28080, orders: 28081, payments: 28082, inventory: 28083, controller: 28084 };
+const GW = `http://127.0.0.1:${PORTS.gateway}`;
 const env = {
   ...process.env,
-  ORDERS_URL: `http://localhost:${PORTS.orders}`,
-  PAYMENTS_URL: `http://localhost:${PORTS.payments}`,
-  INVENTORY_URL: `http://localhost:${PORTS.inventory}`,
-  CONTROLLER_URL: `http://localhost:${PORTS.controller}`,
-  GATEWAY_URL: `http://localhost:${PORTS.gateway}`,
+  AEGIS_BIND_HOST: "127.0.0.1",
+  ORDERS_URL: `http://127.0.0.1:${PORTS.orders}`,
+  PAYMENTS_URL: `http://127.0.0.1:${PORTS.payments}`,
+  INVENTORY_URL: `http://127.0.0.1:${PORTS.inventory}`,
+  CONTROLLER_URL: `http://127.0.0.1:${PORTS.controller}`,
+  GATEWAY_URL: `http://127.0.0.1:${PORTS.gateway}`,
   SLO_POLL_MS: "500", SLO_WINDOW_MS: "120000",
   ALERT_ERROR_RATIO: "0.05", ALERT_MIN_REQUESTS: "10",
   POLL_MS: "500", REMEDIATE_DELAY_MS: "2000",
@@ -41,7 +44,7 @@ const env = {
 const children = new Map();
 let shuttingDown = false;
 function start(name) {
-  const child = spawn("node", [path.join(ROOT, "services", name, "server.js")], {
+  const child = spawn(process.execPath, [path.join(ROOT, "services", name, "server.js")], {
     env: { ...env, PORT: String(PORTS[name]) },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -98,7 +101,7 @@ async function main() {
   assert(pay.status === 201 && pay.body.status === "charged", "charge payment 201");
   const inv = await j("/api/inventory/SKU-100");
   assert(inv.status === 200 && inv.body.qty > 0, "inventory lookup 200");
-  const metrics = await (await fetch(`http://localhost:${PORTS.payments}/metrics`)).text();
+  const metrics = await (await fetch(`http://127.0.0.1:${PORTS.payments}/metrics`)).text();
   assert(metrics.includes('http_requests_total{service="payments"'), "payments /metrics is Prometheus format");
 
   console.log("== 2. baseline load ==");
