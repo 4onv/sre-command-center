@@ -10,24 +10,43 @@ groups:
     rules:
       - record: aegis:http_requests:rate5m
         expr: sum by (service) (rate(http_requests_total[5m]))
+      # Error series are created lazily by the services. Report zero only
+      # for a service with a measurable request rate and no visible 5xx
+      # counter; a newly observed 5xx counter with <2 samples stays unknown.
       - record: aegis:http_errors:rate5m
-        expr: sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+        expr: |
+          sum by (service) (rate(http_requests_total{status=~"5.."}[5m]))
+          or on(service)
+          (0 * aegis:http_requests:rate5m unless on(service)
+           sum by (service) (http_requests_total{status=~"5.."}))
       - record: aegis:error_ratio:rate5m
         expr: |
           aegis:http_errors:rate5m
           / clamp_min(aegis:http_requests:rate5m, 0.001)
       - record: aegis:error_ratio:rate30m
         expr: |
-          sum by (service) (rate(http_requests_total{status=~"5.."}[30m]))
-          / clamp_min(sum by (service) (rate(http_requests_total[30m])), 0.001)
+          (
+            sum by (service) (rate(http_requests_total{status=~"5.."}[30m]))
+            or on(service)
+            (0 * sum by (service) (rate(http_requests_total[30m])) unless on(service)
+             sum by (service) (http_requests_total{status=~"5.."}))
+          ) / clamp_min(sum by (service) (rate(http_requests_total[30m])), 0.001)
       - record: aegis:error_ratio:rate1h
         expr: |
-          sum by (service) (rate(http_requests_total{status=~"5.."}[1h]))
-          / clamp_min(sum by (service) (rate(http_requests_total[1h])), 0.001)
+          (
+            sum by (service) (rate(http_requests_total{status=~"5.."}[1h]))
+            or on(service)
+            (0 * sum by (service) (rate(http_requests_total[1h])) unless on(service)
+             sum by (service) (http_requests_total{status=~"5.."}))
+          ) / clamp_min(sum by (service) (rate(http_requests_total[1h])), 0.001)
       - record: aegis:error_ratio:rate6h
         expr: |
-          sum by (service) (rate(http_requests_total{status=~"5.."}[6h]))
-          / clamp_min(sum by (service) (rate(http_requests_total[6h])), 0.001)
+          (
+            sum by (service) (rate(http_requests_total{status=~"5.."}[6h]))
+            or on(service)
+            (0 * sum by (service) (rate(http_requests_total[6h])) unless on(service)
+             sum by (service) (http_requests_total{status=~"5.."}))
+          ) / clamp_min(sum by (service) (rate(http_requests_total[6h])), 0.001)
       # Burn rate = observed error ratio / budgeted error ratio (0.001).
       - record: aegis:burn_rate:5m
         expr: aegis:error_ratio:rate5m / 0.001

@@ -1,0 +1,46 @@
+rule_files:
+  - recording-rules.yml
+evaluation_interval: 15s
+tests:
+  - name: healthy traffic has zero burn; missing telemetry stays absent
+    interval: 5s
+    input_series:
+      - series: 'http_requests_total{service="payments",route="/charge",status="200"}'
+        values: '0+10x12'
+      - series: 'http_requests_total{service="orders",route="/order",status="200"}'
+        values: '0+9x12'
+      - series: 'http_requests_total{service="orders",route="/order",status="500"}'
+        values: '0+1x12'
+      - series: 'http_requests_total{service="inventory",route="/stock",status="200"}'
+        values: '0+10x12'
+      - series: 'http_requests_total{service="inventory",route="/stock",status="500"}'
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ 1'
+    promql_expr_test:
+      - expr: round(aegis:burn_rate:5m, 0.001)
+        eval_time: 1m
+        exp_samples:
+          - labels: '{service="payments"}'
+            value: 0
+          - labels: '{service="orders"}'
+            value: 100
+      - expr: round(aegis:burn_rate:30m, 0.001)
+        eval_time: 1m
+        exp_samples:
+          - labels: '{service="payments"}'
+            value: 0
+          - labels: '{service="orders"}'
+            value: 100
+      - expr: round(aegis:burn_rate:1h, 0.001)
+        eval_time: 1m
+        exp_samples:
+          - labels: '{service="payments"}'
+            value: 0
+          - labels: '{service="orders"}'
+            value: 100
+      - expr: round(aegis:burn_rate:6h, 0.001)
+        eval_time: 1m
+        exp_samples:
+          - labels: '{service="payments"}'
+            value: 0
+          - labels: '{service="orders"}'
+            value: 100
