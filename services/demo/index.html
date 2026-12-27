@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Aegis | Live Reliability Sandbox</title><link rel="stylesheet" href="/style.css">
+</head>
+<body><main>
+  <header><div class="brand">AEGIS <span>LIVE SANDBOX</span></div><span class="tag">REAL LOCAL SERVICES</span></header>
+  <section class="hero"><p class="eyebrow">SRE · SELF-HEALING · INCIDENT RESPONSE</p>
+    <h1>Will the platform recover?</h1>
+    <p>Watch the real Aegis payment service fail, its SLO alert fire, and the controller verify recovery. This is a safe, ephemeral demo using synthetic payments; no real financial transactions or cloud infrastructure.</p>
+  </section>
+  <section class="panel">
+    <div class="head"><h2>Live service health</h2><button id="refresh" type="button" class="secondary">Refresh</button></div>
+    <div id="services" class="grid" aria-live="polite">Starting the services…</div>
+    <p id="summary">Checking actual service state…</p>
+  </section>
+  <section class="panel"><h2>Run the bounded incident drill</h2>
+    <p>Inject a short payment error burst, verify a firing SLO alert, then verify the controller's recovery. Your deployment access token is required and never stored in this page.</p>
+    <label for="token">Demo access token</label>
+    <div class="controls"><input type="password" id="token" autocomplete="off" placeholder="Enter deployment demo token"><button id="run" type="button">Run incident drill</button></div>
+    <p id="notice" role="status">Only one drill runs at once, with a cooldown and hourly cap.</p>
+    <div id="result" class="result">Waiting for a drill.</div>
+    <ol id="timeline" aria-live="polite"></ol>
+  </section>
+  <footer>Single-instance sandbox · state resets on host restart · availability metrics are for synthetic activity only. <a href="https://github.com/Subhasis0007/sre-command-center">Source on GitHub</a></footer>
+</main><script src="/app.js" defer></script></body></html>
