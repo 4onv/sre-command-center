@@ -189,6 +189,9 @@ class RedisState {
                      env = process.env, tls: tlsOpts, connectImpl } = {}) {
     this.url = new URL(url); this.timeoutMs = timeoutMs;
     this.fallback = fallback; this.kind = "redis"; this.degraded = false;
+    // Monotonic within this process: a successful later operation must not
+    // hide a fallback during a multi-operation authoritative read.
+    this.fallbackCount = 0;
     this.useTls = this.url.protocol === "rediss:";
     this.tlsOpts = tlsOpts !== undefined ? tlsOpts
       : tlsOptionsFromEnv(this.url, env);
@@ -244,6 +247,7 @@ class RedisState {
     catch (e) {
       if (!this.degraded) log("error", "state", "redis unavailable, degrading to memory", { error: String(e.message || e) });
       this.degraded = true;
+      this.fallbackCount++;
       return fallbackFn();
     }
   }
