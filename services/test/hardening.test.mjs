@@ -142,3 +142,15 @@ test("SLO: a real metrics scrape counts post-restart requests and errors togethe
     }
   });
 });
+
+test("Redis fallback count preserves evidence of an earlier failed read", async () => {
+  const state = new RedisState("redis://127.0.0.1:63999");
+  state._cmd = async () => { throw new Error("test connection failure"); };
+  assert.equal(await state.get("incident"), null);
+  assert.equal(state.degraded, true);
+  assert.equal(state.fallbackCount, 1);
+  state._cmd = async () => "stored";
+  assert.equal(await state.get("incident"), "stored");
+  assert.equal(state.degraded, false);
+  assert.equal(state.fallbackCount, 1, "successful later read cannot erase fallback evidence");
+});

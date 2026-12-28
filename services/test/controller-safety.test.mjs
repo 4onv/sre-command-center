@@ -196,13 +196,19 @@ test("configured shared-state outage defers mutation instead of accepting memory
   try {
     const service = h.services.inventory.state;
     service.bad = true;
-    const deferred = await waitFor("shared state unavailable", async () =>
-      (await h.json("/incidents")).incidents.find((i) => i.service === "inventory" && i.state === "deferred_state"));
+    await waitFor("leader cannot hydrate authoritative incident state", async () => {
+      const status = await h.json("/status");
+      return status.leader.leader && status.incidentStateReady === false;
+    });
+    // Wait across multiple poll windows with a harmful fault. Fail closed:
+    // no action, and no process-local incident falsely presented as shared.
+    await sleep(700);
     assert.equal(service.resets, 0);
     assert.equal(events(await h.json("/audit"), "action", "inventory").length, 0);
+    assert.deepEqual((await h.json("/incidents")).incidents, []);
     service.bad = false;
-    await waitFor("same incident resolves", async () =>
-      (await h.json("/incidents")).incidents.some((i) => i.id === deferred.id && i.state === "resolved"));
+    await sleep(500);
+    assert.equal((await h.json("/status")).incidentStateReady, false);
     assert.equal(service.resets, 0);
   } catch (error) { console.error(h.logs()); throw error; } finally { await h.cleanup(); }
 });

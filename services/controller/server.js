@@ -95,7 +95,7 @@ const incidentStore = new IncidentStore(stateStore, {
   maxIncidents: Number(process.env.INCIDENT_RETENTION || 200),
   auditMax: Number(process.env.AUDIT_RETENTION || 1000),
 });
-let auditHydratedForToken = null;
+let hydratedForToken = null;
 const state = new Map();
 let tickRunning = false;
 let skippedTicks = 0;
@@ -116,10 +116,10 @@ function fenceHeaders() {
 }
 /** Refresh local caches from shared store (follower reads and
  * post-takeover flap damping see the previous leader's history). */
-async function refreshFromStore() {
+async function refreshFromStore(limit = 50) {
   await incidentStore.flush(); // read-your-writes in this process
   const [storedIncidents, storedAudit] = await Promise.all([
-    incidentStore.list(50), incidentStore.auditList(500)]);
+    incidentStore.list(limit), incidentStore.auditList(500)]);
   if (storedIncidents.length) {
     incidents.length = 0; incidents.push(...storedIncidents);
   }
@@ -362,20 +362,43 @@ async function observeHealthy(name, st, health) {
   clearState(st);
 }
 
+function newServiceState() {
+  return { badSince: null, incident: null, remediating: false, wasBad: false,
+    healthySamples: 0, retryAfter: 0, badReason: null };
+}
+
 async function runTick() {
   const token = elector.fencingToken;
   const stillLeader = () => !draining && elector.isLeader() && elector.fencingToken === token;
-  if (auditHydratedForToken !== token) {
-    await refreshFromStore();
-    if (!stillLeader()) return;
-    auditHydratedForToken = token;
+  if (hydratedForToken !== token) {
+    // A hot follower must resume the existing incident, not just its audit
+    // history. In particular, a leader can crash after a reset succeeded but
+    // before verification; otherwise a healthy service leaves an orphaned
+    // incident forever. Read the retained snapshots, not the API's last 50.
+    const fallbackCount = stateStore.fallbackCount;
+    if (stateStore.kind === "redis" && !(await stateStore.healthy())) return;
+    const stored = await refreshFromStore(incidentStore.maxIncidents);
+    if (!stillLeader() || (stateStore.kind === "redis" &&
+        (stateStore.degraded || stateStore.fallbackCount !== fallbackCount))) return;
+    // Reset only the process-local per-service state. No remediation slot
+    // or prior health sample belongs to the new leadership term.
+    state.clear();
+    const latest = new Map(stored.incidents.map(i => [i.service, i]));
+    for (const name of Object.keys(SERVICES)) {
+      const incident = latest.get(name);
+      if (!incident || incident.state === "resolved") continue;
+      // The previous leader may have persisted action admission before
+      // its next incident snapshot. Preserve the attempt sequence.
+      const admitted = stored.audit.filter(a => a.type === "action" && a.incident === incident.id).length;
+      incident.attempts = Math.max(incident.attempts || 0, admitted);
+      state.set(name, { ...newServiceState(), incident, wasBad: true,
+        badReason: incident.reason });
+    }
+    hydratedForToken = token;
   }
   for (const [name, base] of Object.entries(SERVICES)) {
     if (!stillLeader()) return;
-    if (!state.has(name)) state.set(name, {
-      badSince: null, incident: null, remediating: false, wasBad: false,
-      healthySamples: 0, retryAfter: 0, badReason: null,
-    });
+    if (!state.has(name)) state.set(name, newServiceState());
     const st = state.get(name);
     // Do not compete with an ongoing action or close its incident from a poll.
     if (st.remediating) continue;
@@ -487,6 +510,7 @@ const server = http.createServer(async (req, res) => {
       status: "ok", service: "controller",
       uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
       watching: Object.keys(SERVICES), leader: elector.snapshot(),
+      incidentStateReady: elector.isLeader() && hydratedForToken === elector.fencingToken,
       openIncidents: (await refreshFromStore()).incidents
         .filter((i) => i.state !== "resolved").length,
     });
@@ -539,6 +563,7 @@ const server = http.createServer(async (req, res) => {
     if (!(await authenticator.verify(req)).ok) return sendJson(res, 401, { error: "unauthorized", requestId: rid });
     return sendJson(res, 200, {
       policy: POLICY_CONFIG, leader: elector.snapshot(),
+      incidentStateReady: elector.isLeader() && hydratedForToken === elector.fencingToken,
       services: Object.fromEntries([...state.entries()].map(([n, s]) => [n, {
         badSince: s.badSince, remediating: s.remediating,
         incident: s.incident ? s.incident.id : null,

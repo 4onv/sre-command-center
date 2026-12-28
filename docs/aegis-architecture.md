@@ -91,7 +91,17 @@ Components (all real, zero-dependency Node services):
   a shared high-water mark and reject stale ex-leader actions with
   409 without executing them. Followers serve reads from the
   Redis-backed incident/audit store (same history as the leader,
-  survives takeover; new leader hydrates audit for flap damping).
+  survives takeover; new leader hydrates audit for flap damping and
+  resumes the latest unresolved incident per service). Recovery requires
+  fresh observations after takeover; a healthy service can close the
+  original incident without a second corrective action. If Redis cannot
+  supply authoritative incident history at acquisition, the controller
+  reports `incidentStateReady: false` and waits instead of mutating
+  services or inventing incident history from fallback memory. A real Redis
+  CI drill kills the controller after the reset but before verification,
+  asserts the same incident resolves under a higher fencing token, and
+  checks a separate synthetic charge. The lab uses a shortened lease; it
+  is not a production MTTR benchmark.
   Without Redis election is process-local and replicas MUST stay
   at 1 (startup logs this loudly). Managed Redis: `rediss://` TLS
   (+ optional mTLS via REDIS_TLS_*). Next: shard leaders by namespace.

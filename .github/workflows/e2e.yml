@@ -17,6 +17,27 @@ permissions:
   contents: read
 
 jobs:
+  leader-failover:
+    name: Real Redis controller failover (incident continuity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: Kill controller after reset and verify original incident on follower
+        run: node tools/leader-failover.mjs
+
   compose-e2e:
     name: Compose E2E (chaos -> alert -> auto-recovery)
     runs-on: ubuntu-latest

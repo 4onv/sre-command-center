@@ -70,3 +70,23 @@ freeze deferral. This is automation working as designed.
 3. If the cap itself is wrong for the situation, change it via env
    (`MAX_CONCURRENT_REMEDIATIONS`) with a second pair of eyes —
    never silently.
+
+## Leader crash during remediation (dedicated lab)
+
+CI runs the real Redis failover drill in `tools/leader-failover.mjs`.
+To run locally, start a **fresh, dedicated** Redis container and never
+point this drill at a shared or production cache:
+
+```sh
+docker run --rm -d --name aegis-failover-redis -p 127.0.0.1:16379:6379 redis:7.4-alpine
+# Wait until docker exec aegis-failover-redis redis-cli ping returns PONG.
+node tools/leader-failover.mjs
+docker stop aegis-failover-redis
+```
+
+The drill starts isolated loopback services and two real controller processes.
+It kills the first after the payment fault is cleared but before the incident
+has resolved. Expected: a higher fencing token, the same incident resolved
+by the follower after fresh health observations, one corrective action, then
+a successful synthetic payment. A separate fault must create a distinct
+incident. The drill refuses a nonempty Redis DB and never deletes cache data.
