@@ -80,6 +80,7 @@ point this drill at a shared or production cache:
 ```sh
 docker run --rm -d --name aegis-failover-redis -p 127.0.0.1:16379:6379 redis:7.4-alpine
 # Wait until docker exec aegis-failover-redis redis-cli ping returns PONG.
+node tools/leader-lease.mjs
 node tools/leader-failover.mjs
 docker stop aegis-failover-redis
 ```
@@ -90,3 +91,9 @@ has resolved. Expected: a higher fencing token, the same incident resolved
 by the follower after fresh health observations, one corrective action, then
 a successful synthetic payment. A separate fault must create a distinct
 incident. The drill refuses a nonempty Redis DB and never deletes cache data.
+
+The lease drill runs actual Redis operations and injects connection failures
+into both election clients. Neither may hold leadership during the partition;
+after connectivity and expiry, a higher authoritative fencing term must win.
+The drill also verifies an expired local deadline denies work without a
+heartbeat. It uses unique disposable keys in a dedicated loopback Redis DB.

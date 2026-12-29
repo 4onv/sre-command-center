@@ -9,8 +9,8 @@
  * ZADD/ZRANGE, EVAL (Lua CAS/fencing/sliding-window). TLS via
  * rediss:// + REDIS_TLS_* env. One short-lived connection
  * per op keeps failure semantics simple; on any Redis error the
- * adapter degrades to memory and reports healthy=false (never
- * throws into the request path). For high-throughput production,
+ * adapter degrades to memory for ordinary state operations. Election
+ * uses strict atomic Redis operations and never falls back. For high-throughput production,
  * swap in ioredis behind this same interface. */
 const net = require("node:net");
 const tls = require("node:tls");
@@ -53,6 +53,25 @@ class MemoryState {
     const cur = await this.get(key);
     if (cur !== String(expected)) return false;
     return this.del(key);
+  }
+  // Election uses an atomic lease + term operation; unlike generic state
+  // operations these never degrade to a private fallback in Redis mode.
+  async acquireLease(key, fenceKey, owner, ttlMs) {
+    if (this._live(key)) return null;
+    const token = Number(this._live(fenceKey)?.value || 0) + 1;
+    if (!Number.isSafeInteger(token) || token <= 0) throw new Error("invalid fencing token");
+    this.map.set(fenceKey, { value: String(token), expires: 0 });
+    this.map.set(key, { value: String(owner), expires: Date.now() + ttlMs });
+    return token;
+  }
+  async renewLease(key, owner, ttlMs) {
+    if (this._live(key)?.value !== String(owner)) return false;
+    this.map.set(key, { value: String(owner), expires: Date.now() + ttlMs });
+    return true;
+  }
+  async releaseLease(key, owner) {
+    if (this._live(key)?.value !== String(owner)) return false;
+    return this.map.delete(key);
   }
   /** Fencing high-water mark: accept token only if >= highest seen,
    * then record it. A partitioned ex-leader replaying an old token
@@ -282,6 +301,37 @@ class RedisState {
     return this._op(async () =>
       (await this._cmd(["EVAL", script, "1", key, String(expected)])) === 1,
       () => this.fallback.compareAndDel(key, expected));
+  }
+  // A configured shared lease is a correctness boundary. Redis failure
+  // must be visible to the elector, never answered from local memory.
+  async _leaseOp(args) {
+    try {
+      const result = await this._cmd(args);
+      this.degraded = false;
+      return result;
+    } catch (error) {
+      this.degraded = true;
+      throw error;
+    }
+  }
+  async acquireLease(key, fenceKey, owner, ttlMs) {
+    const script = "if redis.call('EXISTS',KEYS[1])~=0 then return 0 end " +
+      "local tok=redis.call('INCR',KEYS[2]) " +
+      "redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2]); return tok";
+    const token = await this._leaseOp(["EVAL", script, "2", key, fenceKey, owner, ttlMs]);
+    if (token === 0) return null;
+    if (!Number.isSafeInteger(token) || token <= 0) throw new Error("invalid fencing token");
+    return token;
+  }
+  async renewLease(key, owner, ttlMs) {
+    const script = "if redis.call('GET',KEYS[1])==ARGV[1] then " +
+      "return redis.call('PEXPIRE',KEYS[1],ARGV[2]) else return 0 end";
+    return (await this._leaseOp(["EVAL", script, "1", key, owner, ttlMs])) === 1;
+  }
+  async releaseLease(key, owner) {
+    const script = "if redis.call('GET',KEYS[1])==ARGV[1] then " +
+      "return redis.call('DEL',KEYS[1]) else return 0 end";
+    return (await this._leaseOp(["EVAL", script, "1", key, owner])) === 1;
   }
   fenceCheck(key, token) {
     if (!Number.isInteger(token)) return Promise.resolve(false);

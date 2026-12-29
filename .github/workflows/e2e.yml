@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
+      - name: Partition election clients and verify fail-closed leadership
+        run: node tools/leader-lease.mjs
       - name: Kill controller after reset and verify original incident on follower
         run: node tools/leader-failover.mjs
 

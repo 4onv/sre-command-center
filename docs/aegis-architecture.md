@@ -84,9 +84,14 @@ Components (all real, zero-dependency Node services):
   reaction, O(n) polls. At scale this becomes a k8s operator with
   informers (see §5); the policy engine carries over unchanged.
 - **Leader-elected controller** (2 replicas, Redis lease): only the
-  lease holder remediates; heartbeat CAS renewal, monotonic fencing
-  token, graceful release on SIGTERM, takeover within one lease
-  (15s default) after a crash. Fencing is ENFORCED downstream:
+  lease holder remediates; atomic Redis lease acquisition allocates a
+  monotonically increasing fencing token, with compare-and-renew
+  heartbeats and graceful release on SIGTERM. A configured Redis
+  outage fails closed: both followers and leaders refuse local election.
+  A monotonic local deadline denies work if the controller stalls
+  beyond its last acknowledged lease, even before its heartbeat runs.
+  After crash, takeover requires lease expiry (15s default) and a
+  successful follower heartbeat. Downstream fencing adds protection:
   mutating chaos calls carry `x-aegis-fencing-token`, services keep
   a shared high-water mark and reject stale ex-leader actions with
   409 without executing them. Followers serve reads from the
@@ -101,7 +106,12 @@ Components (all real, zero-dependency Node services):
   CI drill kills the controller after the reset but before verification,
   asserts the same incident resolves under a higher fencing token, and
   checks a separate synthetic charge. The lab uses a shortened lease; it
-  is not a production MTTR benchmark.
+  is not a production MTTR benchmark. A separate real Redis CI drill
+  denies both clients a connection, verifies neither self-elects from
+  fallback memory, restores connectivity and verifies increasing terms.
+  These are not guarantees of exactly-once side effects: a request
+  admitted before expiry may still complete, and the shared fencing
+  counter requires durable Redis state.
   Without Redis election is process-local and replicas MUST stay
   at 1 (startup logs this loudly). Managed Redis: `rediss://` TLS
   (+ optional mTLS via REDIS_TLS_*). Next: shard leaders by namespace.
