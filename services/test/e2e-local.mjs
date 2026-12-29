@@ -123,11 +123,12 @@ async function main() {
   console.log("== 3. chaos: 100% errors into payments ==");
   const chaos = await post("/chaos/payments", { errorRate: 1 });
   assert(chaos.body.active === true, "chaos injected");
-  let errCount = 0;
-  for (let i = 0; i < 20; i++) {
-    const r = await post("/api/payments", { amount: 100 });
-    if (r.status >= 500) errCount++;
-  }
+  // Submit the fault traffic as a bounded burst so a slow runner does not
+  // pace requests one-by-one past a correctly self-healed fault. Keep the
+  // same real 5xx threshold and independent recovery assertions.
+  const faultResponses = await Promise.all(Array.from({ length: 20 },
+    () => post("/api/payments", { amount: 100 })));
+  const errCount = faultResponses.filter(r => r.status >= 500).length;
   assert(errCount >= 15, `payments returning errors under chaos (${errCount}/20)`);
   await waitFor("SLO burn alert fires for payments", async () => {
     const a = await j("/alerts");

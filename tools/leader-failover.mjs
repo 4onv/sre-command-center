@@ -115,13 +115,19 @@ try {
   });
   const audit = await report("leader-b", "/audit");
   assert.equal(actions(audit).length, 1, "no second corrective write after takeover");
-  assert(audit.audit.some(e => e.type === "resolved" && e.incident === pending.id && e.fencingToken === second.fencingToken),
-    "resolution must be attributed to the new leader");
+  // A slow runner can legitimately expire and reacquire the lease.
+  // Require the surviving controller identity and an authoritative term
+  // no older than the first takeover, not a particular term number.
+  const resolved = audit.audit.filter(e => e.type === "resolved" && e.incident === pending.id);
+  assert.equal(resolved.length, 1, "one resolution for the original incident");
+  assert.equal(resolved[0].leaderId, second.id, "resolution must be attributed to the surviving controller");
+  assert(Number.isSafeInteger(resolved[0].fencingToken) && resolved[0].fencingToken >= second.fencingToken,
+    "resolution must use the takeover term or a later term");
   const charge = await request("gateway", "/api/payments", { amount: 19 });
   assert.equal(charge.code, 201);
   assert.equal(charge.body.status, "charged");
   assert.equal(charge.body.amount, 19);
-  console.log(`PASS: ${pending.id} recovered across SIGKILL; fence ${first.fencingToken} -> ${second.fencingToken}; 1 action; independent payment 201; elapsed ${Math.round(performance.now()-started)}ms (synthetic lab)`);
+  console.log(`PASS: ${pending.id} recovered across SIGKILL; fence ${first.fencingToken} -> ${resolved[0].fencingToken}; 1 action; independent payment 201; elapsed ${Math.round(performance.now()-started)}ms (synthetic lab)`);
   // A different fault after recovery must get a different incident, not
   // overwrite the recovered one or accidentally reuse a stale local flag.
   assert.equal((await request("gateway", "/chaos/payments", { errorRate: 1 })).body.active, true);
@@ -132,7 +138,11 @@ try {
   });
   const laterAudit = await report("leader-b", "/audit");
   assert.equal(actions(laterAudit).length, 2);
-  assert.equal(actions(laterAudit).filter(e => e.incident === next.id && e.fencingToken === second.fencingToken).length, 1);
+  const newActions = actions(laterAudit).filter(e => e.incident === next.id);
+  assert.equal(newActions.length, 1);
+  assert.equal(newActions[0].leaderId, second.id);
+  assert(Number.isSafeInteger(newActions[0].fencingToken) && newActions[0].fencingToken >= resolved[0].fencingToken,
+    "new action cannot use a stale fencing term");
   assert.equal((await request("gateway", "/api/payments", { amount: 20 })).code, 201);
   console.log(`PASS: new fault ${next.id} resolved separately; total actions 2; payment 201`);
 } catch (error) {

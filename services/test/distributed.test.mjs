@@ -50,6 +50,57 @@ test("leader: expiry allows takeover (crash without release)", async () => {
   assert.equal(await b.tryAcquire(), true);
   await b.stop();
 });
+test("leader: overlapping renewals are serialized and late response cannot restore expired term", async () => {
+  const store = new MemoryState();
+  const a = new LeaderElector(store, { id: "a", leaseMs: 500 });
+  assert.equal(await a.tryAcquire(), true);
+  const first = a.fencingToken;
+  let complete, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  const original = store.renewLease.bind(store);
+  let calls = 0;
+  store.renewLease = async (...args) => {
+    calls++;
+    const result = await original(...args);
+    entered();
+    await new Promise(resolve => { complete = resolve; });
+    return result;
+  };
+  const pending = a.tick();
+  await started;
+  const overlapping = a.tick();
+  assert.equal(pending, overlapping);
+  assert.equal(calls, 1);
+  await new Promise(resolve => setTimeout(resolve, 550));
+  assert.equal(a.isLeader(), false);
+  complete();
+  assert.equal(await pending, false);
+  assert.equal(a.isLeader(), false);
+  assert.equal(await a.tryAcquire(), true);
+  assert.ok(a.fencingToken > first, "renewal after local expiry must use a new term");
+  await a.stop();
+});
+test("leader: stop during an in-flight acquire cannot resurrect leadership", async () => {
+  const store = new MemoryState();
+  const original = store.acquireLease.bind(store);
+  let complete, entered;
+  const started = new Promise(resolve => { entered = resolve; });
+  store.acquireLease = async (...args) => {
+    const token = await original(...args);
+    entered();
+    await new Promise(resolve => { complete = resolve; });
+    return token;
+  };
+  const a = new LeaderElector(store, { id: "a", leaseMs: 5000 });
+  const acquisition = a.tryAcquire();
+  await started;
+  const stopping = a.stop();
+  complete();
+  assert.equal(await acquisition, false);
+  await stopping;
+  assert.equal(a.isLeader(), false);
+  assert.equal(await store.get(a.key), null);
+});
 test("state CAS: compareAndSet/Del only for owner", async () => {
   const s = new MemoryState();
   await s.set("k", "owner", { ttlMs: 5000 });

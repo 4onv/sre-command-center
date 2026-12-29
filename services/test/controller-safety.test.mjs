@@ -196,9 +196,10 @@ test("configured shared-state outage defers mutation instead of accepting memory
   try {
     const service = h.services.inventory.state;
     service.bad = true;
-    await waitFor("leader cannot hydrate authoritative incident state", async () => {
+    await waitFor("configured Redis cannot elect a local leader", async () => {
       const status = await h.json("/status");
-      return status.leader.leader && status.incidentStateReady === false;
+      return status.leader.backend === "redis" && !status.leader.leader &&
+        status.leader.fencingToken === null && status.incidentStateReady === false;
     });
     // Wait across multiple poll windows with a harmful fault. Fail closed:
     // no action, and no process-local incident falsely presented as shared.
@@ -206,6 +207,9 @@ test("configured shared-state outage defers mutation instead of accepting memory
     assert.equal(service.resets, 0);
     assert.equal(events(await h.json("/audit"), "action", "inventory").length, 0);
     assert.deepEqual((await h.json("/incidents")).incidents, []);
+    const status = await h.json("/status");
+    assert.equal(status.leader.leader, false);
+    assert.equal(status.leader.fencingToken, null);
     service.bad = false;
     await sleep(500);
     assert.equal((await h.json("/status")).incidentStateReady, false);
