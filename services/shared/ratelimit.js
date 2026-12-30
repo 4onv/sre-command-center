@@ -28,4 +28,11 @@ class DistributedRateLimiter {
              remaining: Math.max(0, this.limit - count) };
   }
 }
-module.exports = { DistributedRateLimiter };
+// Local Kubernetes probes must remain independent of the business
+// quota and Redis availability. Only cheap, read-only process checks
+// qualify; aggregate health and metrics can perform dependency I/O.
+function isLocalProbe(method, path, { localHealth = false } = {}) {
+  return (method === "GET" || method === "HEAD") &&
+    (path === "/live" || path === "/ready" || (localHealth && path === "/health"));
+}
+module.exports = { DistributedRateLimiter, isLocalProbe };

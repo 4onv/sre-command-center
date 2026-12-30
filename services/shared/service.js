@@ -24,7 +24,7 @@ const http = require("node:http");
 const { log, requestId, validateConfig, rules,
         gracefulShutdown } = require("./hardening");
 const { createState } = require("./state");
-const { DistributedRateLimiter } = require("./ratelimit");
+const { DistributedRateLimiter, isLocalProbe } = require("./ratelimit");
 const { Authenticator } = require("./auth");
 const { contextFromRequest, traceHeaders, startSpan } = require("./tracing");
 
@@ -135,10 +135,12 @@ function createService({ name, port, routes }) {
     res.on("finish", () => span.end(res.statusCode >= 500 ? "error" : "ok",
       { method: req.method, path, status: res.statusCode }));
     if (req.method === "OPTIONS") return sendJson(res, 204, {});
-    const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
-    if (!rl.ok) {
-      res.setHeader("retry-after", String(rl.retryAfterSec));
-      return sendJson(res, 429, { error: "rate_limited", requestId: rid });
+    if (!isLocalProbe(req.method, path, { localHealth: true })) {
+      const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
+      if (!rl.ok) {
+        res.setHeader("retry-after", String(rl.retryAfterSec));
+        return sendJson(res, 429, { error: "rate_limited", requestId: rid });
+      }
     }
     const requireAdmin = async () => {
       const auth = await authenticator.verify(req);
