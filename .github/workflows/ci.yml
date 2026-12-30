@@ -29,7 +29,7 @@ jobs:
           node-version: "20"
 
       - name: JS tests
-        run: node --test tests/*.test.mjs services/test/policy.test.mjs services/test/hardening.test.mjs
+        run: node --test tests/*.test.mjs services/test/policy.test.mjs services/test/hardening.test.mjs services/test/probes.test.mjs
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5

@@ -32,7 +32,7 @@ const { log: slog, requestId, authHeaders, IdempotencyStore,
         validateConfig, rules, AuditWriter,
         gracefulShutdown } = require("../shared/hardening");
 const { createState } = require("../shared/state");
-const { DistributedRateLimiter } = require("../shared/ratelimit");
+const { DistributedRateLimiter, isLocalProbe } = require("../shared/ratelimit");
 const { Authenticator } = require("../shared/auth");
 const { LeaderElector } = require("../shared/leader");
 const { IncidentStore } = require("../shared/incident-store");
@@ -498,9 +498,11 @@ const server = http.createServer(async (req, res) => {
   const traceCtx = contextFromRequest(req);
   res.setHeader("x-request-id", rid);
   for (const [k, v] of Object.entries(traceHeaders(traceCtx))) res.setHeader(k, v);
-  const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
-  if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
-    return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
+  if (!isLocalProbe(req.method, p)) {
+    const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
+    if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
+      return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
+  }
   if (p === "/live") return sendJson(res, 200, { status: "ok", service: "controller", requestId: rid });
   if (p === "/ready") return sendJson(res, draining ? 503 : 200,
     { status: draining ? "draining" : "ok", service: "controller",

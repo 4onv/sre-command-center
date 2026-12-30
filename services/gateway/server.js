@@ -19,7 +19,7 @@ const { SloEngine } = require("../shared/slo");
 const { log, requestId, CircuitBreaker, validateConfig, rules,
         gracefulShutdown } = require("../shared/hardening");
 const { createState } = require("../shared/state");
-const { DistributedRateLimiter } = require("../shared/ratelimit");
+const { DistributedRateLimiter, isLocalProbe } = require("../shared/ratelimit");
 const { Authenticator, downstreamAuthHeaders } = require("../shared/auth");
 const { contextFromRequest, childContext, traceHeaders, startSpan } = require("../shared/tracing");
 
@@ -104,9 +104,11 @@ const server = http.createServer(async (req, res) => {
   res.on("finish", () => span.end(res.statusCode >= 500 ? "error" : "ok",
     { method: req.method, path: p, status: res.statusCode }));
   if (req.method === "OPTIONS") return sendJson(res, 204, {});
-  const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
-  if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
-    return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
+  if (!isLocalProbe(req.method, p)) {
+    const rl = await limiter.allow(req.socket.remoteAddress || "unknown");
+    if (!rl.ok) { res.setHeader("retry-after", String(rl.retryAfterSec));
+      return sendJson(res, 429, { error: "rate_limited", requestId: rid }); }
+  }
 
   try {
     if (p === "/" || p === "/dashboard") {
