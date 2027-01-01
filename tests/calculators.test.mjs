@@ -46,6 +46,16 @@ test('M/M/1: 8 arrivals/s at 10 services/s spend 400 ms waiting and 100 ms in se
   assert.equal(r.withinBudget, true);
 });
 
+test('M/M/1: a busy worker meets an exact 12 ms response budget', () => {
+  const input = { arrivalRate: 250, serviceMs: 3, budgetMs: 12 };
+  const r = calc.queueLatency(input);
+  assert.equal(r.utilization, 0.75);
+  assert.equal(r.waitMs, 9);
+  assert.equal(r.responseMs, 12);
+  assert.equal(r.withinBudget, true);
+  assert.equal(calc.queueLatency({ ...input, budgetMs: 11.999 }).withinBudget, false);
+});
+
 test('M/M/1: an idle worker still needs service time', () => {
   const r = calc.queueLatency({ arrivalRate: 0, serviceMs: 20, budgetMs: 15 });
   assert.equal(r.waitMs, 0);

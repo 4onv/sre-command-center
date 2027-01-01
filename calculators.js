@@ -403,9 +403,13 @@
         !Number.isFinite(budget) || budget <= 0) return null;
 
     var capacity = 1000 / service;
-    var utilization = rate / capacity;
+    // Compute spare milliseconds per second before division. Subtracting
+    // the rate from a rounded capacity can put an exact budget over its limit.
+    var busyMs = rate * service;
+    var spareMs = 1000 - busyMs;
+    var utilization = busyMs / 1000;
     if (!Number.isFinite(capacity) || !Number.isFinite(utilization)) return null;
-    var waitMs = rate < capacity ? service * rate / (capacity - rate) : null;
+    var waitMs = rate < capacity && spareMs > 0 ? service * busyMs / spareMs : null;
     var responseMs = waitMs === null ? null : service + waitMs;
     if (responseMs !== null && !Number.isFinite(responseMs)) return null;
     return {
